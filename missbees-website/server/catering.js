@@ -1,0 +1,306 @@
+import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import menu from "../src/data/menu.js";
+import { eventTypes, nigeriaToday, selectionGroups, states } from "../src/data/catering.js";
+import { notifyDeliveryStaff } from "./delivery.js";
+import { getDatabase, orderEndpoint, phoneNumber, readOrder, RequestError, sendOrderEmail, text, uuid } from "./orders.js";
+
+function cateringConfig(env) {
+  const demo = env.CATERING_MODE === "demo" && env.VERCEL_ENV !== "production";
+  const from = env.CATERING_FROM_EMAIL || env.DELIVERY_FROM_EMAIL;
+  const inbox = env.CATERING_STAFF_EMAIL || env.DELIVERY_STAFF_EMAIL;
+  const site = URL.canParse(env.ORDER_SITE_URL) ? new URL(env.ORDER_SITE_URL) : null;
+  const validSite = site?.protocol === "https:" ||
+    (demo && site?.protocol === "http:" && ["localhost", "127.0.0.1"].includes(site.hostname));
+  const enabled = Boolean(
+    (demo || env.CATERING_MODE === "live") && env.DATABASE_URL && from && inbox &&
+    env.RESEND_API_KEY && validSite && env.STAFF_ACCESS_KEY?.length >= 24
+  );
+  return { demo, enabled, from, inbox, site };
+}
+
+function matchSecret(left, right) {
+  const digest = (secret) => createHash("sha256").update(secret).digest();
+  return timingSafeEqual(digest(left), digest(right));
+}
+
+function staffAuth(req, env) {
+  if (!env.DATABASE_URL || !(env.STAFF_ACCESS_KEY?.length >= 24)) {
+    throw new RequestError(503, "Staff access has not been configured.");
+  }
+  const authorization = req.headers.authorization || "";
+  if (!matchSecret(authorization, `Bearer ${env.STAFF_ACCESS_KEY}`)) {
+    throw new RequestError(401, "Enter the staff access key.");
+  }
+}
+
+function eventDateIsValid(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function requestDetails(input, demo) {
+  const { kind, eventDate, eventTime, state, eventType, guests } = input;
+  if (kind !== "standard" && kind !== "custom") throw new RequestError(400, "Choose a catering request type.");
+  if (!eventDateIsValid(eventDate) || eventDate < nigeriaToday() ||
+      typeof eventTime !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(eventTime)) {
+    throw new RequestError(400, "Enter a valid event date and time.");
+  }
+  if (!states.includes(state) || !eventTypes.includes(eventType) ||
+      !Number.isInteger(guests) || guests < 1 || guests > 100000) {
+    throw new RequestError(400, "Check the event type, state and guest count.");
+  }
+  const email = text(input, "email", "email address", 5, 254);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new RequestError(400, "Enter a valid email address.");
+
+  const selections = {};
+  if (kind === "standard") {
+    for (const { name, label, categories } of selectionGroups) {
+      const ids = input.selections?.[name];
+      const options = menu.filter((item) => categories.includes(item.category));
+      if (!Array.isArray(ids) || ids.length > options.length || (name === "food" && !ids.length) ||
+          new Set(ids).size !== ids.length || ids.some((id) => !options.some((option) => option.id === id))) {
+        throw new RequestError(400, `Check your ${label.toLowerCase()} choices.`);
+      }
+      selections[name] = options.filter(({ id }) => ids.includes(id)).map(({ name }) => name);
+    }
+  }
+
+  return {
+    kind, eventDate, eventTime, state, eventType, guests, email, selections, demo,
+    customerName: text(input, "customerName", "name", 2, 100),
+    phone: phoneNumber(input),
+    city: text(input, "city", "city or town", 2, 100),
+    venue: text(input, "venue", "venue address", 5, 250),
+    notes: text(input, "notes", kind === "custom" ? "custom request" : "notes", kind === "custom" ? 10 : 0, 1600),
+  };
+}
+
+function signReview(reference, expires, env) {
+  const data = `${reference}.${expires}`;
+  const signature = createHmac("sha256", env.STAFF_ACCESS_KEY).update(`catering-review:${data}`).digest("base64url");
+  return `${data}.${signature}`;
+}
+
+function reviewReference(token, env) {
+  const [reference, expires] = token.split(".");
+  if (!uuid.test(reference) || !/^\d{13}$/.test(expires || "") || Number(expires) <= Date.now() ||
+      !matchSecret(token, signReview(reference, expires, env))) {
+    throw new RequestError(400, "This review link is invalid or expired. Open the staff dashboard to find the request.");
+  }
+  return reference;
+}
+
+function quoteItems(lines) {
+  if (!Array.isArray(lines) || !lines.length || lines.length > 25) {
+    throw new RequestError(400, "Enter between 1 and 25 quote items.");
+  }
+  const items = lines.map((line) => {
+    const label = text(line ?? {}, "label", "quote item description", 2, 100);
+    const amountKobo = line.amountKobo;
+    if (!Number.isSafeInteger(amountKobo) || amountKobo < 1 || amountKobo > 100_000_000_000) {
+      throw new RequestError(400, "Each quote item needs a valid amount.");
+    }
+    return { label, amountKobo };
+  });
+  return { items, totalKobo: items.reduce((total, item) => total + item.amountKobo, 0) };
+}
+
+async function cateringEmails(order, mode, db, env, sendEmail) {
+  const { reference, order_details: details } = order;
+  const { from, inbox, site } = cateringConfig(env);
+  const customerEmail = details.demo ? inbox : details.email;
+  const prefix = details.demo ? "[TEST] " : "";
+  const event = `${details.eventType} · ${details.eventDate} at ${details.eventTime} WAT · ${details.venue}, ${details.city}, ${details.state}`;
+  const customer = `Request ${reference}\n${event}`;
+
+  async function deliver({ sent, to, subject, message, key, record }) {
+    if (sent) return true;
+    try {
+      await sendEmail(env, { from, to, subject: prefix + subject, message, key: `catering/${reference}/${key}` });
+      await db.query(record, [reference]);
+      return true;
+    } catch {
+      console.error(`Catering email pending: ${reference}/${key}`);
+      return false;
+    }
+  }
+
+  if (mode === "decision") {
+    const approved = order.status === "approved";
+    const url = new URL(`/pay#quote=${order.quote_token}`, site);
+    return deliver({
+      sent: order.decision_notified_at,
+      to: customerEmail,
+      subject: `Your Missbees catering request was ${order.status}`,
+      message: approved
+        ? `${customer}\n\nView your approved quote: ${url}\n\nThe quote page shows which payment options are currently available.`
+        : `${customer}\n\nWe can’t accept this request. ${order.rejection_reason}`,
+      key: order.status,
+      record: "UPDATE catering_orders SET decision_notified_at = now() WHERE reference = $1",
+    });
+  }
+
+  const expires = new Date(order.created_at).getTime() + 7 * 86400000;
+  const review = signReview(reference, expires, env);
+  const dashboard = new URL(`/staff#review=${review}`, site);
+  const [staffNotified, acknowledged] = await Promise.all([
+    deliver({
+      sent: order.staff_notified_at,
+      to: inbox,
+      subject: `New ${details.kind} catering request ${reference}`,
+      message: `${customer}\n${details.customerName} · ${details.phone} · ${details.email}\nGuests: ${details.guests}\n\nReview, approve or reject: ${dashboard}`,
+      key: "staff",
+      record: "UPDATE catering_orders SET staff_notified_at = now() WHERE reference = $1",
+    }),
+    deliver({
+      sent: order.acknowledged_at,
+      to: customerEmail,
+      subject: "Missbees received your catering request",
+      message: `${customer}\n\nOur team will review your request${details.kind === "custom" ? " and contact you by phone or WhatsApp" : ""}. Your event is not booked yet.`,
+      key: "acknowledgement",
+      record: "UPDATE catering_orders SET acknowledged_at = now() WHERE reference = $1",
+    }),
+  ]);
+  return { staffNotified, acknowledged };
+}
+
+export function createCateringHandler(env = process.env, database, sendEmail = sendOrderEmail) {
+  return orderEndpoint(async (req) => {
+    const config = cateringConfig(env);
+    const token = req.headers["x-catering-quote"];
+    if (req.method === "GET" && !token) return { enabled: config.enabled, demo: config.demo };
+    if (!config.enabled) throw new RequestError(503, "Catering requests are currently unavailable.");
+    const db = database ?? getDatabase(env);
+
+    if (req.method === "GET") {
+      if (typeof token !== "string" || !uuid.test(token)) throw new RequestError(404, "This quote could not be found.");
+      const { rows: [order] } = await db.query(
+        `SELECT c.reference, c.quote, c.order_details,
+                COALESCE((SELECT SUM(amount_kobo) FROM catering_payments WHERE order_reference = c.reference), 0) AS paid
+         FROM catering_orders c WHERE c.quote_token = $1 AND c.status = 'approved'`,
+        [token],
+      );
+      if (!order) throw new RequestError(404, "This quote could not be found.");
+      return {
+        reference: order.reference,
+        eventDate: order.order_details.eventDate,
+        eventTime: order.order_details.eventTime,
+        quote: order.quote,
+        paidKobo: Number(order.paid),
+        paymentsAvailable: false,
+      };
+    }
+
+    const input = await readOrder(req);
+    if (typeof input.requestId !== "string" || !uuid.test(input.requestId)) {
+      throw new RequestError(400, "The request reference is invalid.");
+    }
+    const lookup = "SELECT * FROM catering_orders WHERE request_id = $1";
+    let { rows: [saved] } = await db.query(lookup, [input.requestId]);
+    if (!saved) {
+      const details = requestDetails(input, config.demo);
+      const { rows } = await db.query(
+        `INSERT INTO catering_orders (reference, request_id, event_date, order_details)
+         VALUES ($1, $2, $3, $4) ON CONFLICT (request_id) DO NOTHING RETURNING *`,
+        [randomUUID(), input.requestId, details.eventDate, JSON.stringify(details)],
+      );
+      [saved] = rows;
+      if (!saved) ({ rows: [saved] } = await db.query(lookup, [input.requestId]));
+    }
+    const emails = await cateringEmails(saved, "request", db, env, sendEmail);
+    return { reference: saved.reference, demo: saved.order_details.demo, ...emails };
+  });
+}
+
+const cateringColumns = `c.reference, c.order_details, c.status, c.quote, c.rejection_reason,
+  c.staff_notified_at, c.acknowledged_at, c.decision_notified_at,
+  COALESCE((SELECT SUM(amount_kobo) FROM catering_payments WHERE order_reference = c.reference), 0) AS paid_kobo`;
+const deliveryTransitions = {
+  dispatch: ["received", "dispatched"],
+  deliver: ["dispatched", "delivered"],
+};
+
+async function deliveryAction(db, input, env) {
+  const { action, reference } = input;
+  if (action === "retry-email") {
+    const { rows: [order] } = await db.query("SELECT * FROM delivery_orders WHERE reference = $1", [reference]);
+    if (!order) throw new RequestError(404, "Delivery order not found.");
+    if (!order.staff_notified_at) {
+      await notifyDeliveryStaff(env, reference, order.order_details);
+      await db.query("UPDATE delivery_orders SET staff_notified_at = now() WHERE reference = $1", [reference]);
+    }
+    return;
+  }
+  const transition = Object.hasOwn(deliveryTransitions, action) && deliveryTransitions[action];
+  if (!transition && action !== "collect") throw new RequestError(400, "Choose a valid delivery action.");
+  const result = transition
+    ? await db.query("UPDATE delivery_orders SET delivery_status = $3 WHERE reference = $1 AND delivery_status = $2", [reference, ...transition])
+    : await db.query("UPDATE delivery_orders SET paid_at = now() WHERE reference = $1 AND delivery_status = 'delivered' AND paid_at IS NULL", [reference]);
+  if (!result.rowCount) throw new RequestError(409, "The order has changed. Refresh the dashboard.");
+}
+
+export function createStaffHandler(env = process.env, database, sendEmail = sendOrderEmail) {
+  return orderEndpoint(async (req) => {
+    staffAuth(req, env);
+    const db = database ?? getDatabase(env);
+    const review = req.headers["x-catering-review"];
+    const reviewedOrder = review ? reviewReference(review, env) : null;
+
+    if (req.method === "GET") {
+      const date = new URL(req.url, "http://localhost").searchParams.get("date");
+      if (date && !eventDateIsValid(date)) throw new RequestError(400, "Choose a valid schedule date.");
+      const [catering, delivery] = await Promise.all([
+        db.query(
+          `SELECT ${cateringColumns} FROM catering_orders c
+           WHERE ($1::date IS NULL OR event_date = $1::date OR event_date =
+                  (SELECT event_date FROM catering_orders WHERE reference = $2))
+           ORDER BY (reference = $2) DESC NULLS LAST,
+                    (event_date >= (now() AT TIME ZONE 'Africa/Lagos')::date) DESC,
+                    CASE WHEN event_date >= (now() AT TIME ZONE 'Africa/Lagos')::date THEN event_date END,
+                    event_date DESC, order_details->>'eventTime' LIMIT 100`,
+          [date || null, reviewedOrder],
+        ),
+        db.query(
+          `SELECT reference, order_details, delivery_status, paid_at, staff_notified_at
+           FROM delivery_orders ORDER BY created_at DESC LIMIT 100`,
+        ),
+      ]);
+      return { catering: catering.rows, delivery: delivery.rows, reviewedOrder };
+    }
+
+    const input = await readOrder(req);
+    const { reference, action } = input;
+    if (typeof reference !== "string" || !uuid.test(reference) || (reviewedOrder && reviewedOrder !== reference)) {
+      throw new RequestError(400, "The order reference is invalid.");
+    }
+    if (input.kind === "delivery" && !reviewedOrder) {
+      await deliveryAction(db, input, env);
+      return { saved: true };
+    }
+    if (input.kind !== "catering") throw new RequestError(400, "Choose an order type.");
+    if (!cateringConfig(env).enabled) throw new RequestError(503, "Catering is not configured.");
+
+    if (action === "retry-request" || action === "retry-decision") {
+      const { rows: [order] } = await db.query("SELECT * FROM catering_orders WHERE reference = $1", [reference]);
+      if (!order) throw new RequestError(404, "Catering request not found.");
+      if (action === "retry-request") {
+        return { saved: true, ...await cateringEmails(order, "request", db, env, sendEmail) };
+      }
+      if (order.status === "pending") throw new RequestError(409, "No decision has been recorded.");
+      return { saved: true, notified: await cateringEmails(order, "decision", db, env, sendEmail) };
+    }
+
+    if (action !== "approve" && action !== "reject") throw new RequestError(400, "Choose a valid catering action.");
+    const approved = action === "approve";
+    const quote = approved ? quoteItems(input.items) : null;
+    const reason = approved ? null : text(input, "reason", "reason for declining", 0, 500);
+    const { rows: [order] } = await db.query(
+      `UPDATE catering_orders SET status = $2, quote = $3, quote_token = $4, rejection_reason = $5
+       WHERE reference = $1 AND status = 'pending' RETURNING *`,
+      [reference, approved ? "approved" : "rejected", quote && JSON.stringify(quote), approved ? randomUUID() : null, reason],
+    );
+    if (!order) throw new RequestError(409, "This request has already been reviewed. Refresh the dashboard.");
+    return { saved: true, notified: await cateringEmails(order, "decision", db, env, sendEmail) };
+  });
+}

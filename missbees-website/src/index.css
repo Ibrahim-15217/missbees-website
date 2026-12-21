@@ -1118,6 +1118,37 @@ button.btn {
   overflow-wrap: anywhere;
 }
 
+.order-summary {
+  list-style: disc;
+  padding-inline-start: 1.5rem;
+}
+
+.staff-order summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.staff-order[open] > * + * {
+  margin-top: 0.75rem;
+}
+
+.staff-actions {
+  display: grid;
+  gap: 1.5rem;
+}
+
+.staff-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem;
+}
+
+.delivery-checkout .btn--outline {
+  border-color: currentColor;
+  color: var(--color-ink);
+}
+
 .form {
   background: var(--color-surface);
   border-radius: var(--radius);

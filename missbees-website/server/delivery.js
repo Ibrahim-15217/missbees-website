@@ -1,22 +1,12 @@
 import { randomUUID } from "node:crypto";
-import pg from "pg";
 import menu from "../src/data/menu.js";
+import { getDatabase, phoneNumber, readOrder, RequestError, sendOrderEmail, text, uuid } from "./orders.js";
 
 const sampleAreas = [
   { id: "demo-central", name: "Sample area: Central Maiduguri", fee: 1000 },
   { id: "demo-east", name: "Sample area: East Maiduguri", fee: 1500 },
 ];
 const menuById = new Map(menu.map((item) => [item.id, item]));
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const maxBodyBytes = 16384;
-let pool;
-
-class RequestError extends Error {
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-  }
-}
 
 function deliveryConfig(env) {
   const demo = env.DELIVERY_MODE === "demo" && env.VERCEL_ENV !== "production";
@@ -42,33 +32,6 @@ function deliveryConfig(env) {
   };
 }
 
-async function readOrder(req) {
-  if (!/^application\/json(?:;|$)/i.test(req.headers["content-type"] || "")) {
-    throw new RequestError(415, "Send the order as JSON.");
-  }
-  let bytes = 0;
-  const chunks = [];
-  // Read the stream directly so Vite and Vercel use the same request validation.
-  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
-    bytes += chunk.length;
-    if (bytes > maxBodyBytes) throw new RequestError(413, "The order is too large.");
-    chunks.push(chunk);
-  }
-  try {
-    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
-  } catch {
-    throw new RequestError(400, "The order could not be read.");
-  }
-}
-
-function text(input, field, label, min, max) {
-  const value = typeof input[field] === "string" ? input[field].trim() : "";
-  if (value.length < min || value.length > max) {
-    throw new RequestError(400, `Please check the ${label}.`);
-  }
-  return value;
-}
-
 function priceOrder(input, config) {
   const area = config.areas.find(({ id }) => id === input.areaId);
   if (!area) throw new RequestError(400, "Choose an available Maiduguri delivery area.");
@@ -90,14 +53,9 @@ function priceOrder(input, config) {
   if (input.expectedTotal !== subtotal + area.fee) {
     throw new RequestError(409, "The order price changed. Reload the page to see current prices.");
   }
-  const phone = text(input, "phone", "phone number", 7, 30);
-  if (!/^\+?[\d ()-]+$/.test(phone) || !/^\d{7,15}$/.test(phone.replace(/\D/g, ""))) {
-    throw new RequestError(400, "Enter a phone number the rider can call.");
-  }
-
   return {
     customerName: text(input, "customerName", "name", 2, 100),
-    phone,
+    phone: phoneNumber(input),
     address: text(input, "address", "delivery address", 5, 250),
     notes: text(input, "notes", "delivery instructions", 0, 300),
     items,
@@ -109,7 +67,7 @@ function priceOrder(input, config) {
   };
 }
 
-async function notifyStaff(env, reference, order) {
+export async function notifyDeliveryStaff(env, reference, order) {
   const lines = [
     `Order reference: ${reference}`,
     `Customer: ${order.customerName}`,
@@ -124,25 +82,16 @@ async function notifyStaff(env, reference, order) {
     `Delivery: ₦${order.area.fee}`,
     `Collect in person: ₦${order.total}`,
   ];
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${env.RESEND_API_KEY}`,
-      "Content-Type": "application/json",
-      "Idempotency-Key": `delivery/${reference}`,
-    },
-    body: JSON.stringify({
-      from: env.DELIVERY_FROM_EMAIL,
-      to: [env.DELIVERY_STAFF_EMAIL],
-      subject: `${order.demo ? "[TEST] " : ""}Missbees delivery order ${reference}`,
-      text: lines.join("\n"),
-    }),
-    signal: AbortSignal.timeout(8000),
+  return sendOrderEmail(env, {
+    from: env.DELIVERY_FROM_EMAIL,
+    to: env.DELIVERY_STAFF_EMAIL,
+    subject: `${order.demo ? "[TEST] " : ""}Missbees delivery order ${reference}`,
+    message: lines.join("\n"),
+    key: `delivery/${reference}`,
   });
-  if (!response.ok) throw new Error(`Email provider returned ${response.status}`);
 }
 
-export function createDeliveryHandler(env = process.env, database, sendEmail = notifyStaff) {
+export function createDeliveryHandler(env = process.env, database, sendEmail = notifyDeliveryStaff) {
   return async (req, res) => {
     const json = (status, data) => {
       res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
@@ -162,11 +111,7 @@ export function createDeliveryHandler(env = process.env, database, sendEmail = n
       if (typeof input?.requestId !== "string" || !uuid.test(input.requestId)) {
         throw new RequestError(400, "The order request is invalid.");
       }
-      const db = database ?? (pool ??= new pg.Pool({
-        connectionString: env.DATABASE_URL,
-        max: 3,
-        connectionTimeoutMillis: 5000,
-      }));
+      const db = database ?? getDatabase(env);
       const lookup = `SELECT reference, order_details, staff_notified_at
                       FROM delivery_orders WHERE request_id = $1`;
       let { rows: [saved] } = await db.query(lookup, [input.requestId]);

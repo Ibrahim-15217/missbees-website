@@ -46,7 +46,7 @@ src/
 - Page titles/descriptions are set per-page via the `Seo` component (`src/components/Seo.jsx`).
 - Structured data (Restaurant schema) is injected by `src/components/JsonLd.jsx` in `src/App.jsx`.
 
-## Contact & Catering Forms
+## Contact Form
 
 Forms run in **demo mode** (responses are only logged to the console) until a form endpoint is added:
 
@@ -63,6 +63,15 @@ Visit `/delivery` or choose **Order for Delivery** on the Menu page. The checkou
 3. For launch, set `DELIVERY_MODE=live` and supply client-approved areas and whole-naira fees in `DELIVERY_AREAS_JSON`, for example `[{"id":"approved-area","name":"Approved Area","fee":1000}]` with the real values substituted. Confirm menu prices, use the production database and staff inbox, and rate-limit `POST /api/delivery` at the hosting edge before enabling live orders.
 
 Vite serves the API locally, and `api/delivery.js` serves it on Vercel. Set the server variables in `.env` locally or in the appropriate Vercel environment. Orders are saved before staff email is sent. When the email fails, the same checkout can retry without placing another order. In the database, orders with a null `staff_notified_at` still need staff follow-up.
+
+## Catering and Staff Dashboard
+
+1. Apply `server/catering-schema.sql` after `server/delivery-schema.sql` to the same PostgreSQL database. It adds the catering records and the delivery dispatch and collection fields.
+2. Set `CATERING_MODE=demo` in staging and `ORDER_SITE_URL` to that environment's base URL. Set `STAFF_ACCESS_KEY` to a randomly generated secret of at least 24 characters; use a different secret for each environment. Set `CATERING_FROM_EMAIL` and `CATERING_STAFF_EMAIL` for Resend, or reuse the delivery sender and inbox. Demo routes customer emails to the staff test inbox as well.
+3. Test a standard and a custom request at `/catering`. At `/staff`, sign in with the access key, review requests by event date, approve and email an itemized quote or decline, and record delivery dispatch, arrival, and collection. Staff email review links open the corresponding request after sign-in, expire after seven days, and cannot approve or decline a request twice.
+4. Verify that the approved quote link opens `/pay` and shows the total, minimum deposit, and outstanding balance. Payment collection is disabled until the client supplies a provider and the provider's checkout, webhook verification, and confirmation emails are integrated. Keep catering in staging until those features and the deposit balance deadline are agreed and tested.
+
+Keep the staff key and Resend credentials server-side. Rate-limit public order submissions and staff sign-in requests at the hosting edge for a live rollout.
 
 ## Images
 

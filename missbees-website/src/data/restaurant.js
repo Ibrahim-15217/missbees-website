@@ -5,7 +5,7 @@ const restaurant = {
   description:
     "Freshly prepared meals made with quality ingredients and served with passion.",
   about:
-    "Missbees started with a simple dream — to serve authentic, home-made Nigerian flavours with the warmth of true hospitality. Today we bring that same passion to our restaurant and to weddings, birthdays, corporate and private events across the city.",
+    "Missbees started with a simple dream — to serve authentic, home-made Nigerian flavours with the warmth of true hospitality. Today we bring that same passion to our restaurant and to weddings, birthdays, corporate and private events across Nigeria.",
   founding: "Est. 2020",
   phone: "+2340000000000",
   email: "hello@missbees.ng",

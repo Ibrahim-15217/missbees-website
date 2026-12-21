@@ -162,7 +162,7 @@ function Home() {
           </div>
           <Reveal delay={120}>
             <div style={{ textAlign: "center", marginTop: "3rem" }}>
-              <Button to="/contact" variant="primary" size="lg">
+              <Button to="/catering" variant="primary" size="lg">
                 Request a Quote
               </Button>
             </div>

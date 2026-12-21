@@ -1,21 +1,27 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
 import { createDeliveryHandler } from './server/delivery.js'
+import { createCateringHandler, createStaffHandler } from './server/catering.js'
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
-  const delivery = createDeliveryHandler(loadEnv(mode, process.cwd(), ''))
-  const mountDelivery = (server) => {
+  const env = loadEnv(mode, process.cwd(), '')
+  const handlers = new Map([
+    ['/api/delivery', createDeliveryHandler(env)],
+    ['/api/catering', createCateringHandler(env)],
+    ['/api/staff', createStaffHandler(env)],
+  ])
+  const mountOrders = (server) => {
     server.middlewares.use((req, res, next) => {
-      if (req.url?.split('?')[0] !== '/api/delivery') return next()
-      return delivery(req, res)
+      const handler = handlers.get(req.url?.split('?')[0])
+      return handler ? handler(req, res) : next()
     })
   }
 
   return {
     plugins: [
       react(),
-      { name: 'delivery-api', configureServer: mountDelivery, configurePreviewServer: mountDelivery },
+      { name: 'orders-api', configureServer: mountOrders, configurePreviewServer: mountOrders },
     ],
   }
 })

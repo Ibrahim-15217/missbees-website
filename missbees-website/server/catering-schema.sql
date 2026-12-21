@@ -1,0 +1,32 @@
+-- Apply after delivery-schema.sql. Existing delivery orders start as received.
+ALTER TABLE delivery_orders
+  ADD COLUMN IF NOT EXISTS delivery_status text NOT NULL DEFAULT 'received'
+    CHECK (delivery_status IN ('received', 'dispatched', 'delivered')),
+  ADD COLUMN IF NOT EXISTS paid_at timestamptz;
+
+CREATE TABLE IF NOT EXISTS catering_orders (
+  reference uuid PRIMARY KEY,
+  request_id uuid NOT NULL UNIQUE,
+  event_date date NOT NULL,
+  order_details jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+  quote jsonb,
+  quote_token uuid UNIQUE,
+  rejection_reason text,
+  staff_notified_at timestamptz,
+  acknowledged_at timestamptz,
+  decision_notified_at timestamptz
+);
+
+CREATE INDEX IF NOT EXISTS catering_orders_event_date ON catering_orders (event_date);
+
+-- Only a verified payment integration may write to this ledger.
+CREATE TABLE IF NOT EXISTS catering_payments (
+  provider_reference text PRIMARY KEY,
+  order_reference uuid NOT NULL REFERENCES catering_orders (reference),
+  amount_kobo bigint NOT NULL CHECK (amount_kobo > 0),
+  verified_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS catering_payments_order_reference ON catering_payments (order_reference);

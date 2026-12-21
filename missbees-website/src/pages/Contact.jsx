@@ -40,32 +40,6 @@ const contactFields = [
   { name: "message", label: "Message", component: "textarea", required: true },
 ];
 
-const cateringFields = [
-  { name: "fullName", label: "Customer Name", required: true },
-  { name: "email", label: "Email Address", type: "email", required: true },
-  { name: "phone", label: "Phone Number", type: "tel", required: true },
-  {
-    name: "eventType",
-    label: "Event Type",
-    component: "select",
-    required: true,
-    full: true,
-    options: ["Wedding", "Birthday", "Corporate Event", "Private Event", "Other"],
-  },
-  { name: "eventDate", label: "Event Date", type: "date", required: true },
-  { name: "eventLocation", label: "Event Location", required: true, full: true },
-  { name: "guests", label: "Number of Guests", type: "number", required: true },
-  {
-    name: "service",
-    label: "Requested Service",
-    component: "select",
-    required: true,
-    full: true,
-    options: ["Full Catering", "Buffet Service", "Finger Food / Small Chops", "Drinks Package", "Custom Request"],
-  },
-  { name: "message", label: "Message / Special Requests", component: "textarea", full: true },
-];
-
 const panelItems = [
   {
     icon: "phone",
@@ -191,7 +165,6 @@ function Contact() {
                 <article className={`package-card ${p.popular ? "package-card--popular" : ""}`} key={p.name}>
                   {p.popular && <span className="package-card__badge">Most Popular</span>}
                   <h3 className="package-card__name">{p.name}</h3>
-                  <div className="package-card__price">{p.price}</div>
                   <p className="package-card__suits">{p.suits}</p>
                   <ul className="package-card__features">
                     {p.features.map((f) => (
@@ -204,14 +177,7 @@ function Contact() {
           </Reveal>
 
           <Reveal delay={140}>
-            <div className="container" style={{ padding: 0, maxWidth: 860 }}>
-              <ContactForm
-                fields={cateringFields}
-                submitLabel="Submit Catering Enquiry"
-                note="Fields marked * are required."
-                dark
-              />
-            </div>
+            <Button to="/catering" variant="gold">Request a Catering Quote</Button>
           </Reveal>
         </div>
       </section>

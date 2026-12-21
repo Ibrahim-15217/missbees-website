@@ -9,7 +9,7 @@ const faqs = [
   },
   {
     q: "Do you offer catering for events?",
-    a: "Yes. We cater for weddings, birthdays, corporate events and private parties. Use the Catering Enquiry form on the Contact page to get a quote.",
+    a: "Yes. We cater for weddings, birthdays, corporate events and private parties across Nigeria. Use the Catering page to request a standard or custom quote.",
   },
   {
     q: "Can I place an order for takeaway?",
@@ -17,7 +17,7 @@ const faqs = [
   },
   {
     q: "Do you deliver?",
-    a: "Currently we offer takeaway and collection. Delivery may be available within designated areas — please contact us to confirm.",
+    a: "Food delivery is limited to supported areas of Maiduguri and is paid in person. Use Order for Delivery on the Menu page to check available areas.",
   },
   {
     q: "Are any of your dishes vegetarian?",

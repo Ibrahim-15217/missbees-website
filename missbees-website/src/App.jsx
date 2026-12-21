@@ -10,6 +10,9 @@ import Home from "./pages/Home";
 import About from "./pages/About";
 import Menu from "./pages/Menu";
 import Delivery from "./pages/Delivery";
+import Catering from "./pages/Catering";
+import CateringQuote from "./pages/CateringQuote";
+import Staff from "./pages/Staff";
 import Gallery from "./pages/Gallery";
 import FAQ from "./pages/FAQ";
 import Contact from "./pages/Contact";
@@ -69,6 +72,9 @@ function App() {
           <Route path="/about" element={<About />} />
           <Route path="/menu" element={<Menu />} />
           <Route path="/delivery" element={<Delivery />} />
+          <Route path="/catering" element={<Catering />} />
+          <Route path="/pay" element={<CateringQuote />} />
+          <Route path="/staff" element={<Staff />} />
           <Route path="/gallery" element={<Gallery />} />
           <Route path="/faq" element={<FAQ />} />
           <Route path="/contact" element={<Contact />} />
