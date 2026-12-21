@@ -5,6 +5,7 @@ import Seo from "../components/Seo";
 import FilterBar from "../components/FilterBar";
 import FoodCard from "../components/FoodCard";
 import Reveal from "../components/Reveal";
+import Button from "../components/Button";
 
 function Menu() {
   const [active, setActive] = useState("All");
@@ -33,6 +34,9 @@ function Menu() {
 
       <section className="section section--cream">
         <div className="container">
+          <p className="delivery-menu-link">
+            <Button to="/delivery">Order for Delivery</Button>
+          </p>
           <FilterBar
             label="Filter menu by category"
             categories={categories}

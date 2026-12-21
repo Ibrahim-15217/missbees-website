@@ -2,7 +2,40 @@
 
 This document describes the step-by-step implementation of the Missbees website, from project setup to final deployment.
 
-Reference: `WEBSITE_SPECIFICATION.md` for full feature and requirement details.
+`WEBSITE_SPECIFICATION.md` and Phases 1–16 below describe the original public website. The ordering and catering plan below reflects the later requirements in `Message.txt`, the two Hausa/English voice-note transcripts, and the latest decisions. Use this plan for delivery, catering, and payment behavior where the earlier documents differ.
+
+---
+
+## Ordering and Catering Extension
+
+Keep the existing public website and menu. Add three workflows: Maiduguri food delivery, standard catering, and custom catering.
+
+### 1. Maiduguri food delivery — pay in person
+
+1. Let customers select menu items and quantities, then enter their name, phone number, delivery area, street address, and optional landmark or instructions.
+2. Use a dropdown of approved areas within Maiduguri. Each area has a fixed fee; show it alongside the food subtotal and order total before submission. Use clearly labeled sample areas and fees in development until Missbees supplies the real list. Keep the list configurable and use client-approved areas and fees in production.
+3. Validate the selected area, menu items, and quantities on the server. Calculate the total from stored menu prices and the area fee. Save the order with a reference number and show the customer that payment is due in person at delivery.
+4. Notify staff and let them record dispatch, delivery, and payment collection. No online payment step is needed for regular delivery in this release.
+
+### 2. Nationwide catering — standard and custom requests
+
+1. **Standard catering:** Collect customer contact details, event date and time, state or FCT, city/town, venue address, guest count, and choices of food, proteins, and drinks. Accept requests nationwide. Save the request as pending with a reference number and notify staff by email.
+2. **Custom catering:** Provide a separate form with the event and contact details and a text box for off-menu requests. Acknowledge the request, notify staff, and let staff follow up by phone or WhatsApp before preparing an itemized quote.
+3. Give staff a signed-in dashboard to see bookings by date, time, and location, and to approve or reject requests and set the final quote. Display roughly five events per day as a planning guideline. Staff decide how many they can handle based on timing, travel, event size, and staffing.
+4. Include signed, single-use review links in the staff email. Open a review screen where staff can enter or check the amount before confirming or rejecting. Send payment instructions only after a staff-approved price has been recorded.
+
+### 3. Catering payments
+
+1. Email the approved quote and payment link. Let customers pay the full amount upfront or make a deposit of at least 60% of the approved total. Show what has been paid and the remaining balance, and support paying that balance separately. Confirm with Missbees whether the balance can be paid after the event and when it is due.
+2. The client will provide the payment provider. Verify that it supports the proposed exact-amount temporary transfer account, 30–60 minute expiry, and payment notifications before committing to those details. Design the payment page to show the amount, account details, and expiry countdown when supported.
+3. Verify provider notifications on the server and match the transfer to the expected order and amount. Process repeated notifications once. Update the customer’s payment page automatically and email staff when payment is confirmed. Track **Deposit paid** separately from **Paid in full** so staff can see outstanding balances.
+
+### Build order and launch checks
+
+1. **First milestone:** Define the shared API and database records, then build delivery from menu selection through saved order, staff notification, and in-person collection status. Test with sample areas and fees in staging.
+2. Add standard and custom catering requests, staff review, scheduling, quote entry, and emails. Test multiple bookings on the same day and requests for venues outside Maiduguri.
+3. Integrate the client’s chosen payment provider and test full payments, deposits, balance payments, expiry, and duplicate notifications before enabling catering payments in production.
+4. Collect the approved delivery areas and fees, real Maiduguri branch details, and staff order inbox. Confirm the catering balance deadline and provider before launching the corresponding workflows.
 
 ---
 
@@ -232,7 +265,7 @@ Reference: `WEBSITE_SPECIFICATION.md` for full feature and requirement details.
 
 ## Phase 8 — Catering (if part of Phase 1)
 
-**Goal:** Add catering information and enquiry handling.
+**Goal:** Provide the original catering information and enquiry UI. Use the Ordering and Catering Extension above for the current booking workflow.
 
 ### Tasks
 
@@ -471,12 +504,11 @@ Browser compatibility -- Chrome, Firefox, Safari, Edge
    - How to request content updates
    - Hosting account access
 2. Document how to update content files (`src/data/menu.js`, `src/data/restaurant.js`, `src/data/gallery.js`).
-3. Plan Phase 2 (optional future work):
-   - Online ordering
-   - Reservations
-   - Payments
-   - Customer accounts
-   - Admin dashboard
+3. Consider optional future work:
+    - Online payment for regular food delivery
+    - Reservations
+    - Customer accounts
+    - Expanded admin features
 
 ---
 
@@ -499,3 +531,6 @@ The Missbees website is considered complete when:
 13. Performance has been checked.
 14. The website has been deployed successfully.
 15. The client has reviewed and approved the final version.
+16. Customers can place Maiduguri delivery orders using approved areas and fees and pay in person.
+17. Staff can review nationwide catering requests, manage the schedule, and send approved quotes for both standard and custom catering.
+18. Verified catering payments update the customer and staff views with the correct deposit or paid-in-full status.
