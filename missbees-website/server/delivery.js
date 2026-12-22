@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import menu from "../src/data/menu.js";
+import { brandedEmail, emailMoney } from "./email-template.js";
 import { getDatabase, phoneNumber, readOrder, RequestError, sendOrderEmail, text, uuid } from "./orders.js";
 
 const sampleAreas = [
@@ -68,25 +69,27 @@ function priceOrder(input, config) {
 }
 
 export async function notifyDeliveryStaff(env, reference, order) {
-  const lines = [
-    `Order reference: ${reference}`,
-    `Customer: ${order.customerName}`,
-    `Phone: ${order.phone}`,
-    `Area: ${order.area.name}`,
-    `Address: ${order.address}`,
-    `Instructions: ${order.notes || "None"}`,
-    "",
-    ...order.items.map((item) => `${item.quantity} × ${item.name} at ₦${item.unitPrice}`),
-    "",
-    `Food subtotal: ₦${order.subtotal}`,
-    `Delivery: ₦${order.area.fee}`,
-    `Collect in person: ₦${order.total}`,
-  ];
   return sendOrderEmail(env, {
     from: env.DELIVERY_FROM_EMAIL,
     to: env.DELIVERY_STAFF_EMAIL,
     subject: `${order.demo ? "[TEST] " : ""}Missbees delivery order ${reference}`,
-    message: lines.join("\n"),
+    ...brandedEmail({
+      demo: order.demo,
+      title: "New food delivery order",
+      intro: "Review the order and confirm arrangements with the customer. Payment is due in person.",
+      details: [
+        ["Order reference", reference],
+        ["Customer", order.customerName],
+        ["Phone", order.phone],
+        ["Area", order.area.name],
+        ["Address", order.address],
+        ["Instructions", order.notes || "None"],
+        ["Dishes", order.items.map((item) => `${item.quantity} × ${item.name} at ${emailMoney(item.unitPrice)}`).join("\n")],
+        ["Food subtotal", emailMoney(order.subtotal)],
+        ["Delivery fee", emailMoney(order.area.fee)],
+        ["Collect in person", emailMoney(order.total)],
+      ],
+    }),
     key: `delivery/${reference}`,
   });
 }

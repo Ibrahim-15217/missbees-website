@@ -2,6 +2,7 @@ import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto
 import menu from "../src/data/menu.js";
 import { eventTypes, selectionGroups, states } from "../src/data/catering.js";
 import { notifyDeliveryStaff } from "./delivery.js";
+import { brandedEmail, emailMoney } from "./email-template.js";
 import { getDatabase, orderEndpoint, phoneNumber, readOrder, RequestError, sendOrderEmail, text, uuid } from "./orders.js";
 
 function cateringConfig(env) {
@@ -117,13 +118,16 @@ async function cateringEmails(order, mode, db, env, sendEmail) {
   const allowedAddress = demoRecipients.find((email) => email.toLowerCase() === details.email.toLowerCase());
   const customerEmail = details.demo ? allowedAddress || inbox : details.email;
   const prefix = details.demo ? "[TEST] " : "";
-  const event = `${details.eventType} · ${details.eventDate} at ${details.eventTime} WAT · ${details.venue}, ${details.city}, ${details.state}`;
-  const customer = `Request ${reference}\n${event}`;
+  const bookingDetails = [
+    ["Request reference", reference],
+    ["Event", `${details.eventType} · ${details.eventDate} at ${details.eventTime} WAT`],
+    ["Venue", `${details.venue}, ${details.city}, ${details.state}`],
+  ];
 
-  async function deliver({ sent, to, subject, message, key, record }) {
+  async function deliver({ sent, to, subject, content, key, record }) {
     if (sent) return true;
     try {
-      await sendEmail(env, { from, to, subject: prefix + subject, message, key: `catering/${reference}/${key}` });
+      await sendEmail(env, { from, to, subject: prefix + subject, ...brandedEmail({ demo: details.demo, ...content }), key: `catering/${reference}/${key}` });
       await db.query(record, [reference]);
       return true;
     } catch {
@@ -134,14 +138,22 @@ async function cateringEmails(order, mode, db, env, sendEmail) {
 
   if (mode === "decision") {
     const approved = order.status === "approved";
-    const url = new URL(`/pay#quote=${order.quote_token}`, site);
     return deliver({
       sent: order.decision_notified_at,
       to: customerEmail,
       subject: `Your Missbees catering request was ${order.status}`,
-      message: approved
-        ? `${customer}\n\nView your approved quote: ${url}\n\nThe quote page shows which payment options are currently available.`
-        : `${customer}\n\nWe can’t accept this request. ${order.rejection_reason}`,
+      content: approved ? {
+        title: "Your catering quote is ready",
+        intro: "Our team has reviewed your request. Open your private link to see the itemized quote and available payment options.",
+        details: [...bookingDetails, ["Quote total", emailMoney(order.quote.totalKobo / 100)]],
+        notes: ["An approved quote does not reserve the date. Contact Missbees to confirm the next step."],
+        action: { label: "View Your Catering Quote", url: new URL(`/pay#quote=${order.quote_token}`, site) },
+      } : {
+        title: "Update on your catering request",
+        intro: "We can’t take on this request. Thank you for considering Missbees.",
+        details: bookingDetails,
+        notes: order.rejection_reason ? [order.rejection_reason] : [],
+      },
       key: order.status,
       record: "UPDATE catering_orders SET decision_notified_at = now() WHERE reference = $1",
     });
@@ -155,7 +167,18 @@ async function cateringEmails(order, mode, db, env, sendEmail) {
       sent: order.staff_notified_at,
       to: inbox,
       subject: `New ${details.kind} catering request ${reference}`,
-      message: `${customer}\n${details.customerName} · ${details.phone} · ${details.email}\nGuests: ${details.guests}\n\nReview, approve or reject: ${dashboard}`,
+      content: {
+        title: `New ${details.kind} catering request`,
+        intro: "Sign in to the staff dashboard to review the request, check availability and prepare a quote.",
+        details: [
+          ...bookingDetails,
+          ["Customer", details.customerName],
+          ["Phone", details.phone],
+          ["Email", details.email],
+          ["Guests", details.guests],
+        ],
+        action: { label: "Review Catering Request", url: dashboard },
+      },
       key: "staff",
       record: "UPDATE catering_orders SET staff_notified_at = now() WHERE reference = $1",
     }),
@@ -163,7 +186,13 @@ async function cateringEmails(order, mode, db, env, sendEmail) {
       sent: order.acknowledged_at,
       to: customerEmail,
       subject: "Missbees received your catering request",
-      message: `${customer}\n\nOur team will review your request${details.kind === "custom" ? " and contact you by phone or WhatsApp" : ""}. Your event is not booked yet.`,
+      content: {
+        title: "We received your catering request",
+        intro: details.kind === "custom"
+          ? "Our team will review your request and contact you by phone or WhatsApp. Your event is not booked yet."
+          : "Our team will check availability and get back to you. Your event is not booked yet.",
+        details: bookingDetails,
+      },
       key: "acknowledgement",
       record: "UPDATE catering_orders SET acknowledged_at = now() WHERE reference = $1",
     }),

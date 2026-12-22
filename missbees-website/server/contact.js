@@ -1,4 +1,5 @@
 import { validateContact } from "../src/data/contact.js";
+import { brandedEmail } from "./email-template.js";
 import { orderEndpoint, readOrder, RequestError, sendOrderEmail, uuid } from "./orders.js";
 
 export function createContactHandler(env = process.env, sendEmail = sendOrderEmail) {
@@ -22,7 +23,18 @@ export function createContactHandler(env = process.env, sendEmail = sendOrderEma
       from,
       to: inbox,
       subject: `${demo ? "[TEST] " : ""}Missbees contact enquiry`,
-      message: `Reference: ${input.requestId}\nName: ${values.fullName}\nEmail: ${values.email}\nPhone: ${values.phone || "Not provided"}\nSubject: ${values.subject}\n\n${values.message}`,
+      ...brandedEmail({
+        demo,
+        title: "New website enquiry",
+        details: [
+          ["Reference", input.requestId],
+          ["Name", values.fullName],
+          ["Email", values.email],
+          ["Phone", values.phone || "Not provided"],
+          ["Subject", values.subject],
+        ],
+        notes: [values.message],
+      }),
       replyTo: demo ? undefined : values.email,
       key: `contact/${input.requestId}`,
     });
