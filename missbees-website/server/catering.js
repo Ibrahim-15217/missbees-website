@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import menu from "../src/data/menu.js";
-import { eventTypes, selectionGroups, states } from "../src/data/catering.js";
+import { eventTypes, quoteItemDescriptionLimit, selectionGroups, states } from "../src/data/catering.js";
 import { notifyDeliveryStaff } from "./delivery.js";
 import { brandedEmail, emailMoney } from "./email-template.js";
 import { getDatabase, orderEndpoint, phoneNumber, readOrder, RequestError, sendOrderEmail, text, uuid } from "./orders.js";
@@ -102,7 +102,7 @@ function quoteItems(lines) {
     throw new RequestError(400, "Enter between 1 and 25 quote items.");
   }
   const items = lines.map((line) => {
-    const label = text(line ?? {}, "label", "quote item description", 2, 100);
+    const label = text(line ?? {}, "label", "quote item description", 2, quoteItemDescriptionLimit);
     const amountKobo = line.amountKobo;
     if (!Number.isSafeInteger(amountKobo) || amountKobo < 1 || amountKobo > 100_000_000_000) {
       throw new RequestError(400, "Each quote item needs a valid amount.");
@@ -354,7 +354,8 @@ export function createStaffHandler(env = process.env, database, sendEmail = send
       return staffOrders(db, new URL(req.url, "http://localhost").searchParams, reviewedOrder);
     }
 
-    const input = await readOrder(req);
+    // A full quote can contain 25 descriptions with multibyte or JSON-escaped characters.
+    const input = await readOrder(req, 48 * 1024);
     const { reference, action } = input;
     if (typeof reference !== "string" || !uuid.test(reference) || (reviewedOrder && reviewedOrder !== reference)) {
       throw new RequestError(400, "The order reference is invalid.");

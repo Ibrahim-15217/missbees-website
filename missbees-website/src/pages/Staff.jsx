@@ -4,6 +4,7 @@ import PageHero from "../components/PageHero";
 import Seo from "../components/Seo";
 import Icon from "../components/icons";
 import { CopyOrderValue, OrderNotice } from "../components/OrderUI";
+import { quoteItemDescriptionLimit } from "../data/catering";
 import { money, orderApi } from "../order-api";
 
 const deliveryActions = {
@@ -34,14 +35,17 @@ function newLine() {
 
 function decisionItems(lines) {
   return lines.map(({ label, amount }) => {
-    if (label.trim().length < 2) throw new Error("Enter a description for each quote item.");
+    const description = label.trim();
+    if (description.length < 2 || description.length > quoteItemDescriptionLimit) {
+      throw new Error(`Each item description must be 2–${quoteItemDescriptionLimit} characters.`);
+    }
     if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(amount)) {
       throw new Error("Enter a valid naira amount with at most two decimal places.");
     }
     const [naira, kobo = ""] = amount.split(".");
     const amountKobo = Number(naira) * 100 + Number(kobo.padEnd(2, "0"));
     if (amountKobo < 1 || amountKobo > 100_000_000_000) throw new Error("Enter an amount between ₦0.01 and ₦1,000,000,000.");
-    return { label: label.trim(), amountKobo };
+    return { label: description, amountKobo };
   });
 }
 
@@ -73,10 +77,21 @@ function QuoteEditor({ order, busy, act }) {
         </div>
         {lines.map((line) => (
           <div key={line.id} className="staff-quote-line">
-            <label className="form-group">
-              <span className="form-label">Item</span>
-              <input className="form-control" required minLength="2" maxLength="100" value={line.label} onChange={(event) => changeLine(line.id, "label", event.target.value)} />
-            </label>
+            <div className="form-group staff-quote-description">
+              <label className="form-label" htmlFor={`quote-item-${line.id}`}>Item</label>
+              <textarea
+                id={`quote-item-${line.id}`}
+                className="form-control"
+                required
+                rows="3"
+                minLength="2"
+                maxLength={quoteItemDescriptionLimit}
+                value={line.label}
+                onChange={(event) => changeLine(line.id, "label", event.target.value)}
+                aria-describedby={`quote-item-count-${line.id}`}
+              />
+              <small className="order-muted" id={`quote-item-count-${line.id}`}>{line.label.length} / {quoteItemDescriptionLimit} characters</small>
+            </div>
             <label className="form-group">
               <span className="form-label">Line total (₦)</span>
               <input className="form-control" required inputMode="decimal" maxLength="13" value={line.amount} onChange={(event) => changeLine(line.id, "amount", event.target.value)} />
@@ -138,7 +153,7 @@ function StaffConfirmation({ decision, onCancel, onConfirm }) {
       {action === "approve" && (
         <>
           <ul className="order-lines order-lines--light">
-            {values.items.map((item, index) => <li key={index}><span>{item.label}</span><strong>{money(item.amountKobo)}</strong></li>)}
+            {values.items.map((item, index) => <li key={index}><span className="quote-item-description">{item.label}</span><strong>{money(item.amountKobo)}</strong></li>)}
           </ul>
           <p><strong>Total: {money(quoteTotal)}</strong>. {details.demo ? "The quote email follows the staging recipient settings." : "The customer will receive this quote by email."}</p>
         </>
@@ -220,7 +235,7 @@ function CateringCard({ order, active, busy, act, getQuoteLink }) {
           <div className="staff-editor">
             <h3>Approved quote · {money(order.quote.totalKobo)}</h3>
             <ul className="order-lines order-lines--light">
-              {order.quote.items.map((item, index) => <li key={index}><span>{item.label}</span><strong>{money(item.amountKobo)}</strong></li>)}
+              {order.quote.items.map((item, index) => <li key={index}><span className="quote-item-description">{item.label}</span><strong>{money(item.amountKobo)}</strong></li>)}
             </ul>
             <p>Verified payments: {money(Number(order.paid_kobo))}</p>
             <p>Balance: {money(Math.max(0, order.quote.totalKobo - Number(order.paid_kobo)))}</p>

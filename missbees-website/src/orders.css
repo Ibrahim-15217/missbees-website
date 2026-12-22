@@ -236,6 +236,7 @@
 }
 
 .order-lines li > :first-child { overflow-wrap: anywhere; }
+.quote-item-description { white-space: pre-wrap; }
 .order-lines strong,
 .order-totals dd { flex-shrink: 0; font-variant-numeric: tabular-nums; }
 .order-lines--light li { padding-block: 0.45rem; border-bottom: 1px solid var(--order-border); }
@@ -400,8 +401,8 @@
 .staff-field-name { text-transform: capitalize; }
 .staff-editors { display: grid; gap: 0.8rem; }
 .staff-editor { display: grid; gap: 0.7rem; padding: var(--order-padding); border: 1px solid var(--order-border); border-radius: var(--radius-sm); background: var(--order-soft); }
-.staff-quote-line { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) auto; align-items: end; gap: 0.65rem; }
-.staff-quote-line .btn { padding-inline: 0.75rem; font-size: 0.82rem; }
+.staff-quote-line { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; align-items: start; gap: 0.65rem; }
+.staff-quote-line .btn { margin-top: 1.65rem; padding-inline: 0.75rem; font-size: 0.82rem; }
 .staff-search { flex: 1 1 14rem; }
 
 .staff-confirmation {
@@ -453,8 +454,8 @@
   .order-shell .form__grid,
   .order-choices,
   .order-facts { grid-template-columns: minmax(0, 1fr); }
-  .staff-quote-line { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .staff-quote-line .btn { grid-column: 1 / -1; justify-self: start; }
+  .staff-quote-line { grid-template-columns: minmax(0, 1fr) auto; }
+  .staff-quote-description { grid-column: 1 / -1; }
   .staff-stats { gap: 0.4rem; }
   .staff-stats > div { padding: 0.55rem; }
   .staff-stats dt { font-size: 0.72rem; }

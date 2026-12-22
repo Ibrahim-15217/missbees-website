@@ -70,7 +70,7 @@ function CateringQuote() {
                     <div><dt>Reference</dt><dd className="order-reference">{order.reference}</dd></div>
                   </dl>
                   <ul className="order-lines order-lines--light">
-                    {order.quote.items.map((item, index) => <li key={index}><span>{item.label}</span><strong>{money(item.amountKobo)}</strong></li>)}
+                    {order.quote.items.map((item, index) => <li key={index}><span className="quote-item-description">{item.label}</span><strong>{money(item.amountKobo)}</strong></li>)}
                   </ul>
                 </section>
                 {balance > 0 && (

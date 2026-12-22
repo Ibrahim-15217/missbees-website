@@ -20,3 +20,4 @@ export function nigeriaToday() {
 }
 
 export const minimumDepositRate = 60;
+export const quoteItemDescriptionLimit = 250;

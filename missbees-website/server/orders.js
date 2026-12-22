@@ -18,7 +18,7 @@ export function getDatabase(env) {
   }));
 }
 
-export async function readOrder(req) {
+export async function readOrder(req, maxBytes = 16 * 1024) {
   if (!/^application\/json(?:;|$)/i.test(req.headers["content-type"] || "")) {
     throw new RequestError(415, "Send the order as JSON.");
   }
@@ -26,7 +26,7 @@ export async function readOrder(req) {
   const chunks = [];
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     bytes += chunk.length;
-    if (bytes > 16384) throw new RequestError(413, "The order is too large.");
+    if (bytes > maxBytes) throw new RequestError(413, "The order is too large.");
     chunks.push(chunk);
   }
   try {
