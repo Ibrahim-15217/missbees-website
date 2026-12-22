@@ -17,6 +17,7 @@ import Gallery from "./pages/Gallery";
 import FAQ from "./pages/FAQ";
 import Contact from "./pages/Contact";
 import NotFound from "./pages/NotFound";
+import "./orders.css";
 
 function to24h(time) {
   const [clock, mer] = time.split(" ");

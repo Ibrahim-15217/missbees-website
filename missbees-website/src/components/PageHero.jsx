@@ -1,8 +1,8 @@
 import { Link } from "react-router-dom";
 
-function PageHero({ eyebrow, title, sub, crumb }) {
+function PageHero({ eyebrow, title, sub, crumb, compact = false }) {
   return (
-    <section className="page-hero">
+    <section className={`page-hero${compact ? " page-hero--compact" : ""}`}>
       <div className="page-hero__glow page-hero__glow--gold" aria-hidden="true" />
       <div className="page-hero__glow page-hero__glow--red" aria-hidden="true" />
       <div className="page-hero__ring" aria-hidden="true" />

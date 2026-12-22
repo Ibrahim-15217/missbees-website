@@ -2,12 +2,24 @@ import { useState } from "react";
 import { useLocation } from "react-router-dom";
 import PageHero from "../components/PageHero";
 import Seo from "../components/Seo";
+import Icon from "../components/icons";
+import { OrderNotice } from "../components/OrderUI";
 import { money, orderApi } from "../order-api";
 
 const deliveryActions = {
   received: ["dispatch", "Mark dispatched"],
   dispatched: ["deliver", "Mark delivered"],
   delivered: ["collect", "Record payment collected"],
+};
+
+const statuses = {
+  pending: ["Awaiting review", "gold"],
+  approved: ["Approved", "success"],
+  rejected: ["Declined", "neutral"],
+  received: ["New order", "gold"],
+  dispatched: ["Dispatched", "gold"],
+  delivered: ["Delivered", "success"],
+  collected: ["Payment collected", "success"],
 };
 
 function newLine() {
@@ -44,11 +56,14 @@ function QuoteEditor({ order, busy, act }) {
   }
 
   return (
-    <div className="staff-actions">
-      <form onSubmit={approve} className="delivery-fields" aria-label={`Quote for ${order.reference}`}>
-        <h3>Prepare quote</h3>
+    <div className="staff-editors">
+      <form onSubmit={approve} className="staff-editor" aria-label={`Quote for ${order.reference}`}>
+        <div>
+          <h3>Prepare quote</h3>
+          <p className="order-muted">Add the amounts you want the customer to see on their quote.</p>
+        </div>
         {lines.map((line) => (
-          <div key={line.id} className="form__grid">
+          <div key={line.id} className="staff-quote-line">
             <label className="form-group">
               <span className="form-label">Item</span>
               <input className="form-control" required minLength="2" maxLength="100" value={line.label} onChange={(event) => changeLine(line.id, "label", event.target.value)} />
@@ -57,23 +72,38 @@ function QuoteEditor({ order, busy, act }) {
               <span className="form-label">Line total (₦)</span>
               <input className="form-control" required inputMode="decimal" maxLength="13" value={line.amount} onChange={(event) => changeLine(line.id, "amount", event.target.value)} />
             </label>
-            {lines.length > 1 && <button type="button" className="btn btn--outline" onClick={() => setLines((current) => current.filter(({ id }) => id !== line.id))}>Remove item</button>}
+            {lines.length > 1 && <button type="button" className="btn btn--outline" disabled={busy} onClick={() => setLines((current) => current.filter(({ id }) => id !== line.id))}>Remove item</button>}
           </div>
         ))}
         <div className="staff-buttons">
           <button className="btn btn--outline" type="button" disabled={busy || lines.length >= 25} onClick={() => setLines((current) => [...current, newLine()])}>Add item</button>
           <button className="btn btn--primary" type="submit" disabled={busy}>Approve and Send Quote</button>
         </div>
-        {error && <p role="alert">{error}</p>}
+        {error && <OrderNotice tone="error" role="alert">{error}</OrderNotice>}
       </form>
-      <form className="delivery-fields" onSubmit={(event) => { event.preventDefault(); act("reject", { reason }); }}>
+      <form className="staff-editor" onSubmit={(event) => { event.preventDefault(); act("reject", { reason }); }}>
+        <h3>Decline this request</h3>
         <label className="form-group">
           <span className="form-label">Reason to decline (optional, sent to customer)</span>
           <textarea className="form-control" maxLength="500" rows="2" value={reason} onChange={(event) => setReason(event.target.value)} />
         </label>
-        <button className="btn btn--outline" type="submit" disabled={busy}>Decline Request</button>
+        <button className="btn btn--outline order-self-start" type="submit" disabled={busy}>Decline Request</button>
       </form>
     </div>
+  );
+}
+
+function StaffOrderSummary({ title, description, status, demo }) {
+  const [label, tone] = statuses[status];
+  return (
+    <summary className="staff-order__summary">
+      <span className="staff-order__name"><strong>{title}</strong><small>{description}</small></span>
+      <span className="staff-order__badges">
+        {demo && <span className="order-badge order-badge--neutral">Test</span>}
+        <span className={`order-badge order-badge--${tone}`}>{label}</span>
+      </span>
+      <span className="staff-order__chevron" aria-hidden="true" />
+    </summary>
   );
 }
 
@@ -81,32 +111,36 @@ function CateringCard({ order, active, busy, act }) {
   const details = order.order_details;
   const run = (action, data) => act("catering", order.reference, action, data);
   return (
-    <details className="form staff-order" open={active ? true : undefined}>
-      <summary>{details.demo ? "[Test] " : ""}{details.eventType} · {details.eventDate} · {details.eventTime} WAT · {order.status}</summary>
-      <p>{details.kind === "custom" ? "Custom" : "Standard"} catering · {details.guests} guests</p>
-      <p>{details.venue}, {details.city}, {details.state}</p>
-      <p>{details.customerName} · <a href={`tel:${details.phone}`}>{details.phone}</a> · {details.email}</p>
-      <p className="delivery-reference">Reference: {order.reference}</p>
-      {Object.entries(details.selections).map(([group, items]) => items.length > 0 && <p key={group}>{group}: {items.join(", ")}</p>)}
-      {details.notes && <p>Customer notes: {details.notes}</p>}
-      {order.status === "pending" && <QuoteEditor order={order} busy={busy} act={run} />}
-      {order.quote && (
-        <div>
-          <h3>Approved quote · {money(order.quote.totalKobo)}</h3>
-          <ul className="order-summary">
-            {order.quote.items.map((item, index) => <li key={index}>{item.label}: {money(item.amountKobo)}</li>)}
-          </ul>
-          <p>Verified payments: {money(Number(order.paid_kobo))}</p>
-          <p>Balance: {money(Math.max(0, order.quote.totalKobo - Number(order.paid_kobo)))}</p>
-        </div>
-      )}
-      {order.rejection_reason && <p>Reason: {order.rejection_reason}</p>}
-      {(!order.staff_notified_at || !order.acknowledged_at) && (
-        <button className="btn btn--outline" type="button" disabled={busy} onClick={() => run("retry-request")}>Retry Request Emails</button>
-      )}
-      {order.status !== "pending" && !order.decision_notified_at && (
-        <button className="btn btn--outline" type="button" disabled={busy} onClick={() => run("retry-decision")}>Retry Decision Email</button>
-      )}
+    <details className="order-card staff-order" open={active ? true : undefined}>
+      <StaffOrderSummary title={details.eventType} description={`${details.eventDate} · ${details.eventTime} WAT · ${details.city}, ${details.state}`} status={order.status} demo={details.demo} />
+      <div className="staff-order__body">
+        <dl className="order-facts">
+          <div><dt>Booking</dt><dd>{details.kind === "custom" ? "Custom" : "Standard"} catering · {details.guests} guests</dd></div>
+          <div><dt>Venue</dt><dd>{details.venue}, {details.city}, {details.state}</dd></div>
+          <div><dt>Customer</dt><dd>{details.customerName} · <a href={`tel:${details.phone}`}>{details.phone}</a><br />{details.email}</dd></div>
+          <div><dt>Reference</dt><dd className="order-reference">{order.reference}</dd></div>
+        </dl>
+        {Object.entries(details.selections).map(([group, items]) => items.length > 0 && <p key={group}><strong className="staff-field-name">{group}:</strong> {items.join(", ")}</p>)}
+        {details.notes && <p><strong>Customer notes:</strong> {details.notes}</p>}
+        {order.status === "pending" && <QuoteEditor order={order} busy={busy} act={run} />}
+        {order.quote && (
+          <div className="staff-editor">
+            <h3>Approved quote · {money(order.quote.totalKobo)}</h3>
+            <ul className="order-lines order-lines--light">
+              {order.quote.items.map((item, index) => <li key={index}><span>{item.label}</span><strong>{money(item.amountKobo)}</strong></li>)}
+            </ul>
+            <p>Verified payments: {money(Number(order.paid_kobo))}</p>
+            <p>Balance: {money(Math.max(0, order.quote.totalKobo - Number(order.paid_kobo)))}</p>
+          </div>
+        )}
+        {order.rejection_reason && <p><strong>Reason:</strong> {order.rejection_reason}</p>}
+        {(!order.staff_notified_at || !order.acknowledged_at) && (
+          <button className="btn btn--outline order-self-start" type="button" disabled={busy} onClick={() => run("retry-request")}>Retry Request Emails</button>
+        )}
+        {order.status !== "pending" && !order.decision_notified_at && (
+          <button className="btn btn--outline order-self-start" type="button" disabled={busy} onClick={() => run("retry-decision")}>Retry Decision Email</button>
+        )}
+      </div>
     </details>
   );
 }
@@ -115,18 +149,22 @@ function DeliveryCard({ order, busy, act }) {
   const details = order.order_details;
   const [action, label] = deliveryActions[order.delivery_status];
   return (
-    <details className="form staff-order">
-      <summary>{details.demo ? "[Test] " : ""}{details.customerName} · {details.area.name} · {order.delivery_status}</summary>
-      <p className="delivery-reference">Reference: {order.reference}</p>
-      <p>{details.address} · <a href={`tel:${details.phone}`}>{details.phone}</a></p>
-      {details.notes && <p>Instructions: {details.notes}</p>}
-      <ul className="order-summary">
-        {details.items.map((item) => <li key={item.id}>{item.quantity} × {item.name}</li>)}
-      </ul>
-      <p>{order.paid_at ? "Collected" : "Collect in person"}: {money(details.total * 100)}</p>
-      <div className="staff-buttons">
-        {!order.paid_at && <button className="btn btn--primary" type="button" disabled={busy} onClick={() => act("delivery", order.reference, action)}>{label}</button>}
-        {!order.staff_notified_at && <button className="btn btn--outline" type="button" disabled={busy} onClick={() => act("delivery", order.reference, "retry-email")}>Retry Staff Email</button>}
+    <details className="order-card staff-order">
+      <StaffOrderSummary title={details.customerName} description={details.area.name} status={order.paid_at ? "collected" : order.delivery_status} demo={details.demo} />
+      <div className="staff-order__body">
+        <dl className="order-facts">
+          <div><dt>Reference</dt><dd className="order-reference">{order.reference}</dd></div>
+          <div><dt>Address and phone</dt><dd>{details.address} · <a href={`tel:${details.phone}`}>{details.phone}</a></dd></div>
+        </dl>
+        {details.notes && <p><strong>Instructions:</strong> {details.notes}</p>}
+        <ul className="order-lines order-lines--light">
+          {details.items.map((item) => <li key={item.id}>{item.quantity} × {item.name}</li>)}
+        </ul>
+        <p><strong>{order.paid_at ? "Collected" : "Collect in person"}:</strong> {money(details.total * 100)}</p>
+        <div className="staff-buttons">
+          {!order.paid_at && <button className="btn btn--primary" type="button" disabled={busy} onClick={() => act("delivery", order.reference, action)}>{label}</button>}
+          {!order.staff_notified_at && <button className="btn btn--outline" type="button" disabled={busy} onClick={() => act("delivery", order.reference, "retry-email")}>Retry Staff Email</button>}
+        </div>
       </div>
     </details>
   );
@@ -138,6 +176,8 @@ function Staff() {
   const [key, setKey] = useState("");
   const [data, setData] = useState(null);
   const [date, setDate] = useState("");
+  const [appliedDate, setAppliedDate] = useState("");
+  const [view, setView] = useState("catering");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -153,6 +193,7 @@ function Staff() {
     const result = await orderApi(`staff?date=${encodeURIComponent(filter)}`, { headers: headers(access, reviewToken) });
     setKey(access);
     setData(result);
+    setAppliedDate(filter);
   }
 
   async function run(work) {
@@ -181,7 +222,7 @@ function Staff() {
       setMessage(result.notified === false || result.staffNotified === false || result.acknowledged === false
         ? "Saved. One or more emails still need to be sent."
         : "Saved.");
-      await load(key, date, review);
+      await load(key, appliedDate, review);
     });
   }
 
@@ -189,61 +230,93 @@ function Staff() {
     window.history.replaceState(window.history.state, "", window.location.pathname);
     setReview(null);
     setError("");
-    if (key) run(() => load(key, date, null));
+    if (key) run(() => load(key, appliedDate, null));
   }
 
-  const approved = data?.catering.filter((order) => order.status === "approved" && order.order_details.eventDate === date).length;
+  const approved = data?.catering.filter((order) => order.status === "approved" && order.order_details.eventDate === appliedDate).length;
   const selectedDate = data?.catering.find((order) => order.reference === data.reviewedOrder)?.order_details.eventDate;
   const approvedReviewDate = data?.catering.filter((order) => order.status === "approved" && order.order_details.eventDate === selectedDate).length;
   return (
     <>
       <Seo title="Staff Orders" />
-      <PageHero crumb="Staff" eyebrow="Missbees Staff" title="Orders and Catering" />
-      <section className="section section--cream">
-        <div className="container delivery-checkout">
+      <PageHero crumb="Staff" eyebrow="Missbees Staff" title="Orders and Catering" sub="Review event requests, send quotes, and manage food deliveries." compact />
+      <section className="section section--cream order-section">
+        <div className={`container order-shell${data ? "" : " order-shell--login"}`}>
           {!data && (
-            <form className="form" onSubmit={(event) => {
+            <form className="order-card order-card--padded staff-login" aria-busy={busy} onSubmit={(event) => {
               event.preventDefault();
               const access = new FormData(event.currentTarget).get("key");
               run(() => load(access, date, review));
             }}>
+              <div className="staff-login__intro">
+                <span className="order-emblem"><Icon name="briefcase" /></span>
+                <p className="order-kicker">Staff access only</p>
+                <h2>Sign in to your dashboard</h2>
+                <p className="order-muted">{review ? "Sign in to open the catering request from your email." : "Enter the staff access key to manage Missbees orders."}</p>
+              </div>
               <label className="form-group">
                 <span className="form-label">Staff access key</span>
                 <input className="form-control" name="key" type="password" autoComplete="current-password" required />
               </label>
-              <button className="btn btn--primary" type="submit" disabled={busy}>Sign In</button>
+              {error && <OrderNotice tone="error" role="alert">{error}</OrderNotice>}
+              <button className="btn btn--primary" type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign In"}</button>
+              {review && <button className="btn btn--outline" type="button" disabled={busy} onClick={clearReview}>Close Email Review Link</button>}
             </form>
           )}
-          {review && <button className="btn btn--outline" type="button" disabled={busy} onClick={clearReview}>Close Email Review Link</button>}
-          {error && <p className="notice" role="alert">{error}</p>}
-          {message && <p className="notice" role="status">{message}</p>}
           {data && (
             <>
-              <div className="staff-buttons">
-                <button className="btn btn--outline" type="button" disabled={busy} onClick={() => run(() => load(key, date, review))}>Refresh Orders</button>
-                <button className="btn btn--outline" type="button" disabled={busy} onClick={() => { setKey(""); setData(null); setMessage(""); setError(""); }}>Sign Out</button>
+              <div className="staff-toolbar">
+                <div>
+                  <p className="order-kicker">Staff workspace</p>
+                  <h2>Order overview</h2>
+                </div>
+                <div className="staff-buttons">
+                  <button className="btn btn--outline" type="button" disabled={busy} onClick={() => run(() => load(key, appliedDate, review))}>Refresh Orders</button>
+                  <button className="btn btn--dark" type="button" disabled={busy} onClick={() => { setKey(""); setData(null); setMessage(""); setError(""); setView("catering"); }}>Sign Out</button>
+                </div>
               </div>
-              <h2>Catering Schedule</h2>
-              <form className="staff-buttons" onSubmit={(event) => {
-                event.preventDefault();
-                run(() => load(key, date, review));
-              }}>
-                <label className="form-group">
-                  <span className="form-label">Filter by event date</span>
-                  <input className="form-control" type="date" value={date} onChange={(event) => setDate(event.target.value)} />
-                </label>
-                <button className="btn btn--primary" type="submit" disabled={busy}>Show Schedule</button>
-              </form>
-              <p>Plan for around five events per day. Check guest counts, times, travel and staffing before approving.</p>
-              {date && <p>Approved on {date}: {approved}</p>}
-              {selectedDate && date !== selectedDate && <p>Approved on {selectedDate} (email review): {approvedReviewDate}</p>}
-              {!data.catering.length && <p>No catering requests to show.</p>}
-              {data.catering.map((order) => (
-                <CateringCard key={order.reference} order={order} active={data.reviewedOrder === order.reference} busy={busy} act={act} />
-              ))}
-              <h2>Latest Delivery Orders</h2>
-              {!data.delivery.length && <p>No delivery orders yet.</p>}
-              {data.delivery.map((order) => <DeliveryCard key={order.reference} order={order} busy={busy} act={act} />)}
+              {error && <OrderNotice tone="error" role="alert">{error}</OrderNotice>}
+              {message && <OrderNotice tone="success" role="status">{message}</OrderNotice>}
+              {review && <OrderNotice><div className="staff-toolbar"><span>Opened from a catering review email.</span><button className="btn btn--outline" type="button" disabled={busy} onClick={clearReview}>Close Email Review Link</button></div></OrderNotice>}
+              <dl className="staff-stats">
+                <div className="order-card"><dt>Catering requests shown</dt><dd>{data.catering.length}</dd></div>
+                <div className="order-card"><dt>Awaiting review</dt><dd>{data.catering.filter((order) => order.status === "pending").length}</dd></div>
+                <div className="order-card"><dt>Deliveries in progress</dt><dd>{data.delivery.filter((order) => order.delivery_status !== "delivered").length}</dd></div>
+              </dl>
+              <div className="staff-switch" role="group" aria-label="Dashboard view">
+                <button type="button" aria-pressed={view === "catering"} aria-controls="staff-catering" onClick={() => setView("catering")}>Catering</button>
+                <button type="button" aria-pressed={view === "delivery"} aria-controls="staff-delivery" onClick={() => setView("delivery")}>Delivery</button>
+              </div>
+              <section id="staff-catering" className="staff-workspace" hidden={view !== "catering"} aria-busy={busy}>
+                <div className="order-card order-card--padded staff-toolbar">
+                  <div><h2>Catering schedule</h2><p className="order-muted">Plan for around five events per day. Check travel, timing, and staffing before approving.</p></div>
+                  <form className="staff-buttons" onSubmit={(event) => {
+                    event.preventDefault();
+                    run(() => load(key, date, review));
+                  }}>
+                    <label className="form-group">
+                      <span className="form-label">Filter by event date</span>
+                      <input className="form-control" type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+                    </label>
+                    <button className="btn btn--primary" type="submit" disabled={busy}>Show Schedule</button>
+                    {appliedDate && <button className="btn btn--outline" type="button" disabled={busy} onClick={() => { setDate(""); run(() => load(key, "", review)); }}>Clear Date</button>}
+                  </form>
+                </div>
+                {appliedDate && <p className="order-muted">Approved on {appliedDate}: {approved}</p>}
+                {selectedDate && appliedDate !== selectedDate && <p className="order-muted">Approved on {selectedDate} (email review): {approvedReviewDate}</p>}
+                {!data.catering.length && <OrderNotice>No catering requests to show.</OrderNotice>}
+                {data.catering.map((order) => (
+                  <CateringCard key={order.reference} order={order} active={data.reviewedOrder === order.reference} busy={busy} act={act} />
+                ))}
+              </section>
+              <section id="staff-delivery" className="staff-workspace" hidden={view !== "delivery"} aria-busy={busy}>
+                <div className="order-card order-card--padded">
+                  <h2>Latest delivery orders</h2>
+                  <p className="order-muted">Track dispatch, delivery, and payment collected in person.</p>
+                </div>
+                {!data.delivery.length && <OrderNotice>No delivery orders yet.</OrderNotice>}
+                {data.delivery.map((order) => <DeliveryCard key={order.reference} order={order} busy={busy} act={act} />)}
+              </section>
             </>
           )}
         </div>

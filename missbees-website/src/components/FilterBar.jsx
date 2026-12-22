@@ -46,6 +46,7 @@ function FilterBar({ label, categories, active, onChange }) {
         {categories.map((cat) => (
           <button
             key={cat}
+            type="button"
             className={`filter-btn ${active === cat ? "active" : ""}`}
             onClick={() => onChange(cat)}
             aria-pressed={active === cat}
@@ -57,6 +58,7 @@ function FilterBar({ label, categories, active, onChange }) {
 
       {overflow.left && (
         <button
+          type="button"
           className="filter-bar__arrow filter-bar__arrow--left"
           onClick={() => scrollByAmount(-240)}
           aria-label="Scroll filters left"
@@ -66,6 +68,7 @@ function FilterBar({ label, categories, active, onChange }) {
       )}
       {overflow.right && (
         <button
+          type="button"
           className="filter-bar__arrow filter-bar__arrow--right"
           onClick={() => scrollByAmount(240)}
           aria-label="Scroll filters right"

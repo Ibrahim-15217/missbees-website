@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import Button from "../components/Button";
+import FilterBar from "../components/FilterBar";
 import PageHero from "../components/PageHero";
 import Seo from "../components/Seo";
-import menu from "../data/menu";
+import Icon from "../components/icons";
+import { OrderNotice, OrderReceipt, OrderStep } from "../components/OrderUI";
+import menu, { categories } from "../data/menu";
 
 const naira = new Intl.NumberFormat("en-NG", {
   style: "currency",
@@ -17,6 +20,7 @@ const fields = [
 
 function Delivery() {
   const [config, setConfig] = useState(null);
+  const [category, setCategory] = useState("All");
   const [quantities, setQuantities] = useState({});
   const [areaId, setAreaId] = useState("");
   const [receipt, setReceipt] = useState(null);
@@ -41,8 +45,15 @@ function Delivery() {
 
   const area = config?.areas?.find((entry) => entry.id === areaId);
   const items = menu.filter((item) => quantities[item.id] > 0);
+  const visibleItems = category === "All" ? menu : menu.filter((item) => item.category === category);
+  const portions = items.reduce((count, item) => count + quantities[item.id], 0);
   const subtotal = items.reduce((total, item) => total + item.price * quantities[item.id], 0);
   const total = subtotal + (area?.fee ?? 0);
+
+  function updateQuantity(id, value) {
+    const quantity = value === "" ? "" : Math.max(0, Math.min(20, Math.trunc(Number(value))));
+    setQuantities((current) => ({ ...current, [id]: quantity }));
+  }
 
   async function sendOrder(order) {
     if (sendingRef.current) return;
@@ -98,105 +109,107 @@ function Delivery() {
         eyebrow="Maiduguri Delivery"
         title="Order Food Delivery"
         sub="Choose your dishes and pay in person when your order is delivered."
+        compact
       />
-      <section className="section section--cream">
-        <div className="container delivery-checkout">
-          {!config && <p role="status">Checking delivery availability…</p>}
+      <section className="section section--cream order-section">
+        <div className={`container order-shell${config?.enabled && !receipt ? "" : " order-shell--narrow"}`}>
+          {!config && <OrderNotice role="status">Checking delivery availability…</OrderNotice>}
           {config && !config.enabled && (
-            <div className="notice">
-              <p>Online delivery orders are currently unavailable.</p>
+            <div className="order-card order-empty">
+              <span className="order-emblem"><Icon name="chef" /></span>
+              <h2>Delivery orders are currently unavailable</h2>
+              <p className="order-muted">You can still explore what’s on the menu.</p>
               <Button to="/menu">Browse the Menu</Button>
             </div>
           )}
           {config?.demo && (
-            <p className="notice">
-              Test checkout with sample areas and fees. Orders will not be fulfilled.
-            </p>
+            <OrderNotice><strong>Preview only.</strong> Sample areas and fees are for testing. Orders will not be fulfilled.</OrderNotice>
           )}
           {receipt && (
-            <div className="notice" role="status">
-              <h2>{receipt.demo ? "Test order saved" : "Order saved"}</h2>
-              <p>Reference: <strong className="delivery-reference">{receipt.reference}</strong></p>
-              <p>Amount due at delivery: {naira.format(receipt.total)}</p>
-              {!receipt.notified && <p>Staff notification is pending. Use Retry below to send it again.</p>}
-            </div>
+            <OrderReceipt title={receipt.demo ? "Test order saved" : "Order saved"} reference={receipt.reference}>
+              <p>Amount due in person at delivery: <strong>{naira.format(receipt.total)}</strong></p>
+              {!receipt.notified && <OrderNotice>Staff notification is pending. Use Retry below to send it again.</OrderNotice>}
+            </OrderReceipt>
           )}
           {config?.enabled && !receipt && (
-            <form className="form" onSubmit={submit}>
-              <fieldset className="delivery-fields" disabled={Boolean(pending)}>
-                <legend>Choose your dishes</legend>
-                <div className="delivery-items">
-                  {menu.map((item) => (
-                    <div className="delivery-item" key={item.id}>
-                      <label htmlFor={`quantity-${item.id}`} className="form-label">
-                        {item.name} · {naira.format(item.price)}
-                      </label>
-                      <input
-                        id={`quantity-${item.id}`}
-                        className="form-control"
-                        type="number"
-                        min="0"
-                        max="20"
-                        value={quantities[item.id] ?? ""}
-                        placeholder="0"
-                        onChange={(event) => setQuantities({
-                          ...quantities,
-                          [item.id]: event.target.value === "" ? "" : Number(event.target.value),
-                        })}
-                      />
-                    </div>
-                  ))}
-                </div>
-              </fieldset>
-              <fieldset className="delivery-fields" disabled={Boolean(pending)}>
-                <legend>Delivery details</legend>
-                <div className="form__grid">
-                  <div className="form-group">
-                    <label className="form-label" htmlFor="delivery-area">Delivery area</label>
-                    <select
-                      id="delivery-area"
-                      className="form-control"
-                      required
-                      value={areaId}
-                      onChange={(event) => setAreaId(event.target.value)}
-                    >
-                      <option value="">Select an area</option>
-                      {config.areas.map(({ id, name, fee }) => (
-                        <option key={id} value={id}>{name} · {naira.format(fee)}</option>
-                      ))}
-                    </select>
-                  </div>
-                  {fields.map(({ label, name, ...attributes }) => (
-                    <div className="form-group" key={name}>
-                      <label className="form-label" htmlFor={`delivery-${name}`}>{label}</label>
-                      <input id={`delivery-${name}`} name={name} className="form-control" required {...attributes} />
-                    </div>
-                  ))}
-                  <div className="form-group form-group--full">
-                    <label className="form-label" htmlFor="delivery-notes">Landmark or instructions (optional)</label>
-                    <textarea id="delivery-notes" name="notes" className="form-control" rows="2" maxLength="300" />
-                  </div>
-                </div>
-              </fieldset>
-              <div className="notice" aria-live="polite">
-                <p>Food subtotal: {naira.format(subtotal)}</p>
-                <p>Delivery fee: {area ? naira.format(area.fee) : "Select an area"}</p>
-                {area && <p><strong>Total due in person: {naira.format(total)}</strong></p>}
+            <form className="order-layout" onSubmit={submit} aria-busy={sending}>
+              <div className="order-mobile-basket">
+                <p aria-live="polite"><strong>{portions} {portions === 1 ? "portion" : "portions"}</strong><span>{naira.format(subtotal)}</span></p>
+                <a href="#delivery-details">Delivery details <span aria-hidden="true">↓</span></a>
               </div>
-              {!pending && (
-                <button type="submit" className="btn btn--primary" disabled={!config.canOrder}>
-                  {config.demo ? "Place test order" : "Place delivery order"}
-                </button>
-              )}
-              {!config.canOrder && <p className="form-note">Test submission is unavailable until the order service is configured.</p>}
+              <div className="order-stack">
+                <OrderStep number="01" title="Choose your dishes" description="Use + and − to set the number of portions." disabled={Boolean(pending)}>
+                  <FilterBar label="Filter delivery menu" categories={categories} active={category} onChange={setCategory} />
+                  <div className="order-menu">
+                    {visibleItems.map((item) => {
+                      const quantity = quantities[item.id] || 0;
+                      return (
+                        <div className={`order-dish${quantity ? " order-dish--selected" : ""}`} key={item.id}>
+                          <img src={item.image} alt="" width="52" height="52" loading="lazy" decoding="async" />
+                          <div className="order-dish__info">
+                            <label htmlFor={`quantity-${item.id}`}>{item.name}</label>
+                            <span>{naira.format(item.price)}</span>
+                          </div>
+                          <div className="order-quantity">
+                            <button type="button" aria-label={`Remove one ${item.name}`} disabled={!quantity} onClick={() => updateQuantity(item.id, quantity - 1)}>−</button>
+                            <input id={`quantity-${item.id}`} type="number" min="0" max="20" value={quantities[item.id] ?? ""} placeholder="0" onChange={(event) => updateQuantity(item.id, event.target.value)} />
+                            <button type="button" aria-label={`Add one ${item.name}`} disabled={quantity >= 20} onClick={() => updateQuantity(item.id, quantity + 1)}>+</button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </OrderStep>
+                <OrderStep id="delivery-details" number="02" title="Delivery details" description="Choose a Maiduguri area and leave a number your rider can call." disabled={Boolean(pending)}>
+                  <div className="form__grid">
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="delivery-area">Delivery area</label>
+                      <select id="delivery-area" className="form-control" required value={areaId} onChange={(event) => setAreaId(event.target.value)}>
+                        <option value="">Select an area</option>
+                        {config.areas.map(({ id, name, fee }) => <option key={id} value={id}>{name} · {naira.format(fee)}</option>)}
+                      </select>
+                    </div>
+                    {fields.map(({ label, name, ...attributes }) => (
+                      <div className="form-group" key={name}>
+                        <label className="form-label" htmlFor={`delivery-${name}`}>{label}</label>
+                        <input id={`delivery-${name}`} name={name} className="form-control" required {...attributes} />
+                      </div>
+                    ))}
+                    <div className="form-group form-group--full">
+                      <label className="form-label" htmlFor="delivery-notes">Landmark or instructions <span className="order-muted">(optional)</span></label>
+                      <textarea id="delivery-notes" name="notes" className="form-control" rows="2" maxLength="300" />
+                    </div>
+                  </div>
+                </OrderStep>
+              </div>
+              <aside className="order-panel order-panel--sticky" aria-label="Order summary">
+                <p className="order-kicker"><Icon name="chef" /> Your basket</p>
+                <h2>Order summary</h2>
+                {items.length ? (
+                  <ul className="order-lines">
+                    {items.map((item) => <li key={item.id}><span>{quantities[item.id]} × {item.name}</span><strong>{naira.format(item.price * quantities[item.id])}</strong></li>)}
+                  </ul>
+                ) : <p className="order-panel__muted">Your basket is empty. Add a dish to get started.</p>}
+                <dl className="order-totals" aria-live="polite">
+                  <div><dt>Food subtotal</dt><dd>{naira.format(subtotal)}</dd></div>
+                  <div><dt>Delivery fee</dt><dd>{area ? naira.format(area.fee) : "Select an area"}</dd></div>
+                  <div className="order-totals__total"><dt>Total due in person</dt><dd>{area ? naira.format(total) : "—"}</dd></div>
+                </dl>
+                <p className="order-panel__muted">Pay when your order is delivered.</p>
+                {error && <OrderNotice tone="error" role="alert">{error}</OrderNotice>}
+                <div className="order-panel__action">
+                  {pending ? (
+                    <button type="button" className="btn btn--gold" disabled={sending} onClick={() => sendOrder(pending)}>{sending ? "Sending…" : "Retry Order"}</button>
+                  ) : (
+                    <button type="submit" className="btn btn--gold" disabled={!config.canOrder}>{config.demo ? "Place test order" : "Place delivery order"}</button>
+                  )}
+                  {!config.canOrder && <p className="order-panel__muted">Test submission is unavailable until the order service is configured.</p>}
+                </div>
+              </aside>
             </form>
           )}
-          {error && <p className="notice" role="alert">{error}</p>}
-          {pending && (
-            <button type="button" className="btn btn--primary" disabled={sending} onClick={() => sendOrder(pending)}>
-              {sending ? "Sending…" : "Retry"}
-            </button>
-          )}
+          {receipt && error && <OrderNotice tone="error" role="alert">{error}</OrderNotice>}
+          {receipt && pending && <button type="button" className="btn btn--primary order-self-start" disabled={sending} onClick={() => sendOrder(pending)}>{sending ? "Sending…" : "Retry notification"}</button>}
         </div>
       </section>
     </>
