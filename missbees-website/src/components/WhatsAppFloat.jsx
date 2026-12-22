@@ -1,6 +1,7 @@
 import restaurant from "../data/restaurant";
 
 function WhatsAppFloat() {
+  if (!restaurant.whatsapp) return null;
   const url = `https://wa.me/${restaurant.whatsapp}?text=${encodeURIComponent(
     restaurant.whatsappMessage
   )}`;

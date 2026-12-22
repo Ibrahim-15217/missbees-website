@@ -6,6 +6,7 @@ import ContactForm from "../components/ContactForm";
 import Reveal from "../components/Reveal";
 import Button from "../components/Button";
 import Icon from "../components/icons";
+import OpeningHours from "../components/OpeningHours";
 
 const socialIcons = {
   instagram: (
@@ -32,32 +33,24 @@ const socialIcons = {
   ),
 };
 
-const contactFields = [
-  { name: "fullName", label: "Full Name", required: true },
-  { name: "email", label: "Email Address", type: "email", required: true },
-  { name: "phone", label: "Phone Number (Optional)", type: "tel" },
-  { name: "subject", label: "Subject", required: true },
-  { name: "message", label: "Message", component: "textarea", required: true },
-];
-
 const panelItems = [
   {
     icon: "phone",
     label: "Call Us",
     value: restaurant.phone,
-    href: `tel:${restaurant.phone}`,
+    href: restaurant.phone && `tel:${restaurant.phone}`,
   },
   {
     icon: "mail",
     label: "Email Us",
     value: restaurant.email,
-    href: `mailto:${restaurant.email}`,
+    href: restaurant.email && `mailto:${restaurant.email}`,
   },
   {
     icon: "whatsapp",
     label: "WhatsApp",
     value: "Chat with us instantly",
-    href: `https://wa.me/${restaurant.whatsapp}?text=${encodeURIComponent(restaurant.whatsappMessage)}`,
+    href: restaurant.whatsapp && `https://wa.me/${restaurant.whatsapp}?text=${encodeURIComponent(restaurant.whatsappMessage)}`,
   },
   {
     icon: "pin",
@@ -66,21 +59,21 @@ const panelItems = [
     href: restaurant.mapDirections,
     gold: true,
   },
-];
+].filter(({ href }) => href);
 
 function Contact() {
   return (
     <>
       <Seo
         title="Contact & Catering Enquiries"
-        description="Contact Missbees Restaurant & Catering by phone, email, WhatsApp or our contact form. Get a catering quote for your event."
+        description="Send Missbees a general enquiry or request a quote for your event."
       />
 
       <PageHero
         crumb="Contact"
         eyebrow="Talk to Us"
         title="Contact Missbees"
-        sub="Questions, orders, reservations or event quotes — we would love to hear from you."
+        sub="Ask a question about Missbees or get help choosing the right service."
       />
 
       {/* INQUIRIES */}
@@ -90,8 +83,8 @@ function Contact() {
             <Reveal>
               <div className="contact-panel">
                 <div className="contact-panel__glow" aria-hidden="true" />
-                <h2 className="contact-panel__title">Get in touch directly</h2>
-                <p className="contact-panel__sub">Prefer to talk to a human? Reach us any of these ways.</p>
+                <h2 className="contact-panel__title">How can we help?</h2>
+                <p className="contact-panel__sub">Food delivery is available in supported areas of Maiduguri. We take catering requests across Nigeria.</p>
 
                 <ul className="contact-list">
                   {panelItems.map((item) => (
@@ -116,6 +109,10 @@ function Contact() {
                     </a>
                   ))}
                 </div>
+                <div className="staff-buttons">
+                  <Button to="/delivery" variant="gold">Order food</Button>
+                  <Button to="/catering" variant="outline">Request catering</Button>
+                </div>
               </div>
             </Reveal>
 
@@ -123,12 +120,9 @@ function Contact() {
               <div>
                 <h2 className="section-title" style={{ fontSize: "1.7rem", marginBottom: "0.4rem" }}>Send us a message</h2>
                 <p className="section-sub" style={{ marginBottom: "1.5rem" }}>
-                  Fill in the form and we will get back to you within 24 hours.
+                  Use this form for questions about the menu, delivery or your event.
                 </p>
-                <ContactForm
-                  fields={contactFields}
-                  submitLabel="Send Inquiry"
-                  note="Demo mode: add a VITE_FORM_ENDPOINT (e.g. Formspree) to receive messages by email." />
+                <ContactForm />
               </div>
             </Reveal>
           </div>
@@ -153,8 +147,8 @@ function Contact() {
                 <Icon name="party" />
               </span>
               <div>
-                <div className="catering-banner__title">Free consultation &amp; tasting available</div>
-                <p className="catering-banner__text">We respond to every catering enquiry within 24 hours.</p>
+                <div className="catering-banner__title">Catering quotes are tailored to your event</div>
+                <p className="catering-banner__text">Send your date, guest count, and location for the team to review.</p>
               </div>
             </div>
           </Reveal>
@@ -183,7 +177,7 @@ function Contact() {
       </section>
 
       {/* LOCATION */}
-      <section className="section section--white">
+      {restaurant.mapEmbed && restaurant.mapDirections && <section className="section section--white">
         <div className="container">
           <Reveal>
             <SectionTitle
@@ -208,26 +202,21 @@ function Contact() {
                 <h3 className="section-title" style={{ fontSize: "1.2rem", color: "var(--color-warm-white)", marginBottom: "0.8rem" }}>
                   Visit us today
                 </h3>
-                <p style={{ fontSize: "0.9rem", color: "var(--color-muted-dark)", marginBottom: "1rem" }}>
-                  {restaurant.address}
-                  <br />
-                  Mon – Sat: 10:00 AM – 10:00 PM
-                  <br />
-                  Sunday: 12:00 PM – 10:00 PM
-                </p>
+                <p>{restaurant.address}</p>
+                {restaurant.openingHoursConfirmed && <OpeningHours compact />}
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "0.7rem" }}>
                   <Button href={restaurant.mapDirections} variant="gold">
                     Get Directions
                   </Button>
-                  <Button href={`tel:${restaurant.phone}`} variant="outline">
+                  {restaurant.phone && <Button href={`tel:${restaurant.phone}`} variant="outline">
                     Call Now
-                  </Button>
+                  </Button>}
                 </div>
               </div>
             </div>
           </Reveal>
         </div>
-      </section>
+      </section>}
     </>
   );
 }

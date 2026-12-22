@@ -48,11 +48,9 @@ src/
 
 ## Contact Form
 
-Forms run in **demo mode** (responses are only logged to the console) until a form endpoint is added:
+The staging contact form uses the same Resend sender and test inbox as delivery when `CATERING_MODE=demo`. It only confirms an enquiry after the mail service accepts it. Without an enquiry service, it displays an unavailable message.
 
-1. Create `.env` in this folder (see `.env.example`).
-2. Set `VITE_FORM_ENDPOINT=<your Formspree/Web3Forms/webhook URL>`.
-3. Restart the dev server. The `ContactForm` component posts submissions there.
+For live enquiries, set `CONTACT_MODE=live`, `CONTACT_INBOX` to an inbox the restaurant monitors, and `CONTACT_FROM_EMAIL` to a verified Resend sender (or reuse `DELIVERY_FROM_EMAIL`). An existing `VITE_FORM_ENDPOINT` configuration still takes precedence.
 
 ## Food Delivery
 
@@ -68,10 +66,17 @@ Vite serves the API locally, and `api/delivery.js` serves it on Vercel. Set the 
 
 1. Apply `server/catering-schema.sql` after `server/delivery-schema.sql` to the same PostgreSQL database. It adds the catering records and the delivery dispatch and collection fields.
 2. Set `CATERING_MODE=demo` in staging and `ORDER_SITE_URL` to that environment's base URL. Set `STAFF_ACCESS_KEY` to a randomly generated secret of at least 24 characters; use a different secret for each environment. Set `CATERING_FROM_EMAIL` and `CATERING_STAFF_EMAIL` for Resend, or reuse the delivery sender and inbox. Demo routes customer emails to the staff test inbox as well.
-3. Test a standard and a custom request at `/catering`. At `/staff`, sign in with the access key, review requests by event date, approve and email an itemized quote or decline, and record delivery dispatch, arrival, and collection. Staff email review links open the corresponding request after sign-in, expire after seven days, and cannot approve or decline a request twice.
+3. Test a standard and a custom request at `/catering`. At `/staff`, sign in with the access key, find requests by reference, phone, status or event date, approve and email an itemized quote or decline, and record delivery dispatch, arrival, and collection. Staff email review links open the corresponding request after sign-in, expire after seven days, and cannot approve or decline a request twice.
 4. Verify that the approved quote link opens `/pay` and shows the total, minimum deposit, and outstanding balance. Payment collection is disabled until the client supplies a provider and the provider's checkout, webhook verification, and confirmation emails are integrated. Keep catering in staging until those features and the deposit balance deadline are agreed and tested.
 
 Keep the staff key and Resend credentials server-side. Rate-limit public order submissions and staff sign-in requests at the hosting edge for a live rollout.
+
+### Client demo
+
+1. Use Vercel Preview with sample customer details. Send a general enquiry and confirm it appears in the test inbox.
+2. Place a pay-in-person order, then find it by reference in the Delivery staff view. Mark it dispatched, delivered, and confirm collection for the test order.
+3. Submit standard and custom catering requests. Review their date and location, send one itemized quote, and open the customer's private link to demonstrate a deposit and the remaining balance. No funds are collected in this demo.
+4. Before going live, confirm the trading name, contact details, opening hours, menu and fees, and replace example images, testimonials, and content with owner-approved material. Agree on order acceptance, booking and cancellation rules before enabling live services.
 
 ## Images
 

@@ -96,7 +96,7 @@ function CateringQuote() {
                           <span className="order-muted">{validAmount ? `Balance after this payment: ${money(balance - previewAmount)}` : "Enter an amount between the minimum and the full balance."}</span>
                         </label>
                       )}
-                      <OrderNotice><strong>Payment preview only.</strong> Online catering payments are not available yet. Contact Missbees before sending money.</OrderNotice>
+                      <OrderNotice><strong>Payment preview only.</strong> Online catering payments are not available yet. A quote does not reserve your event date. Contact Missbees to confirm the next step.</OrderNotice>
                     </div>
                   </fieldset>
                 )}

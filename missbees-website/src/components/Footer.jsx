@@ -50,6 +50,7 @@ function Footer() {
               <Link to="/">Home</Link>
               <Link to="/about">About</Link>
               <Link to="/menu">Menu</Link>
+              <Link to="/catering">Catering</Link>
               <Link to="/gallery">Gallery</Link>
               <Link to="/faq">FAQ</Link>
               <Link to="/contact">Contact</Link>
@@ -59,15 +60,16 @@ function Footer() {
           <div>
             <h4 className="footer__title">Contact</h4>
             <nav className="footer__links" aria-label="Contact information">
-              <a href={`tel:${restaurant.phone}`}>{restaurant.phone}</a>
-              <a href={`mailto:${restaurant.email}`}>{restaurant.email}</a>
-              <span>{restaurant.address}</span>
-              <span>Daily catering available</span>
+              {restaurant.phone && <a href={`tel:${restaurant.phone}`}>{restaurant.phone}</a>}
+              {restaurant.email && <a href={`mailto:${restaurant.email}`}>{restaurant.email}</a>}
+              {restaurant.address && <span>{restaurant.address}</span>}
+              <span>Delivery in {restaurant.deliveryCity}</span>
+              <Link to="/contact">General enquiries</Link>
             </nav>
           </div>
 
           <div>
-            <h4 className="footer__title">Opening Hours</h4>
+            <h4 className="footer__title">{restaurant.openingHoursConfirmed ? "Opening Hours" : "Sample Opening Hours"}</h4>
             <OpeningHours compact footer />
           </div>
         </div>

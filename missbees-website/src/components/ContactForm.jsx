@@ -1,155 +1,123 @@
-import { useState } from "react";
-import Button from "./Button";
+import { useEffect, useId, useRef, useState } from "react";
+import { contactFields, validateContact } from "../data/contact";
+import { orderApi } from "../order-api";
+import { OrderNotice } from "./OrderUI";
 
-function ContactForm({ fields, note, submitLabel = "Send Enquiry", dark = false }) {
-  const [values, setValues] = useState(
-    Object.fromEntries(fields.map((f) => [f.name, ""]))
-  );
+const fallbackEndpoint = import.meta.env.VITE_FORM_ENDPOINT;
+const initialValues = Object.fromEntries(contactFields.map(({ name }) => [name, ""]));
+
+function ContactForm() {
+  const [config, setConfig] = useState(fallbackEndpoint ? { enabled: true } : null);
+  const [values, setValues] = useState(initialValues);
   const [errors, setErrors] = useState({});
   const [status, setStatus] = useState(null);
   const [sending, setSending] = useState(false);
+  const pending = useRef(null);
+  const inFlight = useRef(false);
+  const id = useId();
 
-  const validate = (data) => {
-    const next = {};
-    fields.forEach((f) => {
-      const value = data[f.name] ?? "";
-      if (f.required && !value.trim()) {
-        next[f.name] = "This field is required.";
-      } else if (f.type === "email" && value.trim()) {
-        const ok = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
-        if (!ok) next[f.name] = "Please enter a valid email address.";
-      }
+  useEffect(() => {
+    if (fallbackEndpoint) return undefined;
+    const controller = new AbortController();
+    orderApi("contact", { signal: controller.signal }).then(setConfig).catch(() => {
+      if (!controller.signal.aborted) setConfig({ enabled: false });
     });
-    const message = data.message || "";
-    if ("message" in data && message.trim().length < 10) {
-      next.message = "Please write a message of at least 10 characters.";
-    }
-    return next;
-  };
+    return () => controller.abort();
+  }, []);
 
-  const handleChange = (e) => {
-    const { name, value } = e.target;
+  function handleChange(event) {
+    const { name, value } = event.target;
+    pending.current = null;
     setValues((v) => ({ ...v, [name]: value }));
     if (errors[name]) setErrors((err) => ({ ...err, [name]: undefined }));
-  };
+  }
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    const nextErrors = validate(values);
+  async function handleSubmit(event) {
+    event.preventDefault();
+    if (!config?.enabled || inFlight.current) return;
+    const { errors: nextErrors, values: payload } = validateContact(values);
     setErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0) return;
+    const firstError = Object.keys(nextErrors)[0];
+    if (firstError) {
+      event.currentTarget.elements.namedItem(firstError)?.focus();
+      return;
+    }
 
+    inFlight.current = true;
     setSending(true);
     setStatus(null);
-
-    const endpoint = import.meta.env.VITE_FORM_ENDPOINT;
-    const payload = {
-      ...values,
-      _subject: `${submitLabel} from Missbees website`,
-      _template: "table",
-    };
-
     try {
-      if (endpoint) {
-        const res = await fetch(endpoint, {
+      if (fallbackEndpoint) {
+        const res = await fetch(fallbackEndpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify(payload),
+          body: JSON.stringify({ ...payload, _subject: "Missbees website enquiry", _template: "table" }),
+          signal: AbortSignal.timeout(12000),
         });
         if (!res.ok) throw new Error("Request failed");
       } else {
-        // Placeholder mode: Formspree endpoint not configured yet.
-        await new Promise((r) => setTimeout(r, 800));
-        console.info("[Missbees] Demo form submission:", payload);
+        pending.current ??= crypto.randomUUID();
+        await orderApi("contact", { data: { ...payload, requestId: pending.current } });
       }
       setStatus("success");
-      setValues(Object.fromEntries(fields.map((f) => [f.name, ""])));
+      setValues(initialValues);
+      pending.current = null;
     } catch {
       setStatus("error");
     } finally {
+      inFlight.current = false;
       setSending(false);
     }
-  };
+  }
+
+  if (!config) return <OrderNotice role="status">Checking enquiry availability…</OrderNotice>;
+  if (!config.enabled) return <OrderNotice>Online enquiries are currently unavailable.</OrderNotice>;
 
   return (
-    <form className={`form ${dark ? "form--dark" : ""}`} onSubmit={handleSubmit} noValidate>
+    <form className="form" onSubmit={handleSubmit} noValidate aria-busy={sending}>
+      {config.demo && <OrderNotice><strong>Preview only.</strong> Use sample contact details. Your message goes to the test inbox.</OrderNotice>}
       <div className="form__grid">
-        {fields.map((f) => {
-          const id = `field-${f.name}`;
+        {contactFields.map(({ name, label, min, max, multiline, ...attributes }) => {
+          const fieldId = `${id}-${name}`;
+          const Control = multiline ? "textarea" : "input";
           return (
-            <div key={f.name} className={f.component === "select" || f.full ? "form-group form-group--full" : "form-group"}>
-              <label className="form-label" htmlFor={id}>
-                {f.label} {f.required && <span aria-hidden="true">*</span>}
+            <div key={name} className={multiline ? "form-group form-group--full" : "form-group"}>
+              <label className="form-label" htmlFor={fieldId}>
+                {label} {min > 0 && <span aria-hidden="true">*</span>}
               </label>
-
-              {f.component === "textarea" ? (
-                <textarea
-                  id={id}
-                  name={f.name}
-                  className={`form-control ${errors[f.name] ? "has-error" : ""}`}
-                  rows={f.rows || 5}
-                  value={values[f.name]}
-                  onChange={handleChange}
-                  aria-invalid={!!errors[f.name]}
-                />
-              ) : f.component === "select" ? (
-                <select
-                  id={id}
-                  name={f.name}
-                  className={`form-control ${errors[f.name] ? "has-error" : ""}`}
-                  value={values[f.name]}
-                  onChange={handleChange}
-                  aria-invalid={!!errors[f.name]}
-                >
-                  <option value="">Please select...</option>
-                  {f.options.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <input
-                  id={id}
-                  type={f.type || "text"}
-                  name={f.name}
-                  className={`form-control ${errors[f.name] ? "has-error" : ""}`}
-                  value={values[f.name]}
-                  onChange={handleChange}
-                  placeholder={f.placeholder || ""}
-                  aria-invalid={!!errors[f.name]}
-                />
-              )}
-
-              {errors[f.name] && (
-                <span className="form-error" role="alert">
-                  {errors[f.name]}
-                </span>
-              )}
+              <Control
+                {...attributes}
+                id={fieldId}
+                name={name}
+                className={`form-control${errors[name] ? " has-error" : ""}`}
+                value={values[name]}
+                rows={multiline ? 5 : undefined}
+                maxLength={max}
+                required={min > 0}
+                disabled={sending}
+                onChange={handleChange}
+                aria-invalid={Boolean(errors[name])}
+                aria-describedby={errors[name] ? `${fieldId}-error` : undefined}
+              />
+              {errors[name] && <span id={`${fieldId}-error`} className="form-error">{errors[name]}</span>}
             </div>
           );
         })}
-
-        {note && (
-          <p className="form-note form-group--full">{note}</p>
-        )}
       </div>
-
       {status === "success" && (
         <div className="form-status show form-status--success" role="status">
-          Thank you! Your message has been sent successfully.
+          {config.demo ? "Test enquiry sent to the staging inbox." : "Thank you. Your enquiry has been sent."}
         </div>
       )}
       {status === "error" && (
         <div className="form-status show form-status--error" role="alert">
-          Sorry, something went wrong. Please try again or contact us directly.
+          We couldn’t confirm your enquiry was sent. Your message is still here; please try again.
         </div>
       )}
-
       <div style={{ marginTop: "1.4rem" }}>
-        <Button type="submit" variant="primary" size="lg" className={sending ? "btn--loading" : ""}>
-          {sending ? "Sending..." : submitLabel}
-        </Button>
+        <button type="submit" className="btn btn--primary btn--lg" disabled={sending}>
+          {sending ? "Sending…" : "Send Enquiry"}
+        </button>
       </div>
     </form>
   );

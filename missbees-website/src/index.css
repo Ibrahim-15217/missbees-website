@@ -202,7 +202,7 @@ button.btn {
   font-weight: 600;
   letter-spacing: 0.22em;
   text-transform: uppercase;
-  color: var(--color-gold);
+  color: #80551b;
   margin-bottom: 0.7rem;
 }
 
@@ -284,6 +284,7 @@ button.btn {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
   .reveal {
     opacity: 1;
     transform: none;
@@ -419,6 +420,9 @@ button.btn {
     background: var(--color-bg-dark);
     border-bottom: 1px solid var(--color-border-dark);
     padding: 1rem 1.25rem 1.5rem;
+    max-height: calc(100dvh - var(--nav-height));
+    overflow-y: auto;
+    overscroll-behavior: contain;
     display: none;
   }
 
@@ -671,6 +675,8 @@ button.btn {
 
 /* ---------- Gallery ---------- */
 .g-card {
+  display: block;
+  width: 100%;
   position: relative;
   border-radius: var(--radius-sm);
   overflow: hidden;
@@ -685,7 +691,8 @@ button.btn {
   transition: transform 0.5s ease;
 }
 
-.g-card:hover img {
+.g-card:is(:hover, :focus-visible) img,
+a:focus-visible .g-card img {
   transform: scale(1.07);
 }
 
@@ -789,7 +796,15 @@ button.btn {
   align-items: center;
   justify-content: center;
   padding: 1.5rem;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
 }
+
+.lightbox:not([open]) { display: none; }
 
 .lightbox__img {
   max-width: min(90vw, 1000px);
@@ -1064,12 +1079,6 @@ button.btn {
   transform: rotate(45deg);
 }
 
-.acc__panel {
-  max-height: 0;
-  overflow: hidden;
-  transition: max-height 0.35s ease;
-}
-
 .acc__panel-inner {
   padding: 0 1.5rem 1.4rem;
   font-size: 0.94rem;
@@ -1256,7 +1265,7 @@ button.btn {
   font-weight: 600;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--color-gold);
+  color: #80551b;
 }
 
 .info-line__value {
@@ -1496,9 +1505,9 @@ button.btn {
   white-space: nowrap;
 }
 
-.package-card__name {
+.section--dark .package-card__name {
   font-size: 1.15rem;
-  color: var(--color-red);
+  color: var(--color-ink);
   margin-bottom: 0.3rem;
 }
 
@@ -1809,6 +1818,27 @@ button.btn {
   z-index: 1;
   max-width: 760px;
 }
+
+.page-hero .section-eyebrow,
+.hero .section-eyebrow { color: var(--color-gold-light); }
+
+.skip-link {
+  position: fixed;
+  top: 0.5rem;
+  left: 0.5rem;
+  z-index: 500;
+  transform: translateY(-150%);
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-warm-white);
+  color: var(--color-ink);
+}
+
+.skip-link:focus { transform: none; }
+#main-content { scroll-margin-top: var(--nav-height); }
+#main-content:focus { outline: none; }
+.form .order-notice { margin-bottom: 1.1rem; }
+.form .btn:disabled { opacity: 0.65; cursor: not-allowed; transform: none; }
 
 .page-hero__glow {
   position: absolute;

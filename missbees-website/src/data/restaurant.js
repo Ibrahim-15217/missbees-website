@@ -7,14 +7,15 @@ const restaurant = {
   about:
     "Missbees started with a simple dream — to serve authentic, home-made Nigerian flavours with the warmth of true hospitality. Today we bring that same passion to our restaurant and to weddings, birthdays, corporate and private events across Nigeria.",
   founding: "Est. 2020",
-  phone: "+2340000000000",
-  email: "hello@missbees.ng",
-  whatsapp: "2340000000000",
-  address: "123 Example Street, Abuja, Nigeria",
-  mapEmbed:
-    "https://www.google.com/maps?q=Abuja,Nigeria&output=embed",
-  mapDirections:
-    "https://www.google.com/maps/dir/?api=1&destination=Abuja,Nigeria",
+  // Add the public contact details and map pin once the owner confirms them.
+  phone: "",
+  email: "",
+  whatsapp: "",
+  address: "",
+  mapEmbed: "",
+  mapDirections: "",
+  deliveryCity: "Maiduguri",
+  openingHoursConfirmed: false,
   openingHours: [
     { day: "Monday", hours: "10:00 AM – 10:00 PM" },
     { day: "Tuesday", hours: "10:00 AM – 10:00 PM" },
@@ -24,12 +25,7 @@ const restaurant = {
     { day: "Saturday", hours: "10:00 AM – 11:00 PM" },
     { day: "Sunday", hours: "12:00 PM – 10:00 PM" },
   ],
-  socialMedia: {
-    instagram: "https://instagram.com",
-    facebook: "https://facebook.com",
-    tiktok: "https://tiktok.com",
-    x: "https://x.com",
-  },
+  socialMedia: {},
   whatsappMessage:
     "Hello, I would like to make an inquiry about your restaurant.",
   whyChooseUs: [

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import PageHero from "../components/PageHero";
 import Seo from "../components/Seo";
@@ -22,17 +22,26 @@ const statuses = {
   collected: ["Payment collected", "success"],
 };
 
+const initialFilters = { search: "", date: "", cateringStatus: "", deliveryStatus: "", cateringPage: 1, deliveryPage: 1 };
+const dateTime = new Intl.DateTimeFormat("en-NG", {
+  dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Lagos",
+});
+const decisions = { approve: "Send Quote", reject: "Decline Request", collect: "Record Payment" };
+
 function newLine() {
   return { id: crypto.randomUUID(), label: "", amount: "" };
 }
 
 function decisionItems(lines) {
   return lines.map(({ label, amount }) => {
+    if (label.trim().length < 2) throw new Error("Enter a description for each quote item.");
     if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(amount)) {
       throw new Error("Enter a valid naira amount with at most two decimal places.");
     }
     const [naira, kobo = ""] = amount.split(".");
-    return { label, amountKobo: Number(naira) * 100 + Number(kobo.padEnd(2, "0")) };
+    const amountKobo = Number(naira) * 100 + Number(kobo.padEnd(2, "0"));
+    if (amountKobo < 1 || amountKobo > 100_000_000_000) throw new Error("Enter an amount between ₦0.01 and ₦1,000,000,000.");
+    return { label: label.trim(), amountKobo };
   });
 }
 
@@ -107,6 +116,43 @@ function StaffOrderSummary({ title, description, status, demo }) {
   );
 }
 
+function StaffConfirmation({ decision, onCancel, onConfirm }) {
+  const ref = useRef(null);
+  const { order, action, values } = decision;
+  const details = order.order_details;
+  const quoteTotal = (values?.items || []).reduce((sum, item) => sum + item.amountKobo, 0);
+
+  useEffect(() => {
+    const dialog = ref.current;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+
+  return (
+    <dialog ref={ref} className="staff-confirmation" aria-labelledby="staff-confirmation-title" onCancel={(event) => {
+      event.preventDefault();
+      onCancel();
+    }}>
+      <h2 id="staff-confirmation-title">{action === "approve" ? "Review the quote" : action === "reject" ? "Decline this request?" : "Confirm payment collection"}</h2>
+      <p>{details.customerName}{details.eventDate ? ` · Event on ${details.eventDate} at ${details.eventTime} WAT` : ""}</p>
+      {action === "approve" && (
+        <>
+          <ul className="order-lines order-lines--light">
+            {values.items.map((item, index) => <li key={index}><span>{item.label}</span><strong>{money(item.amountKobo)}</strong></li>)}
+          </ul>
+          <p><strong>Total: {money(quoteTotal)}</strong>. The customer will receive this quote by email.</p>
+        </>
+      )}
+      {action === "reject" && <p>The customer will be notified by email.{values?.reason ? ` Reason: ${values.reason}` : ""}</p>}
+      {action === "collect" && <p>Confirm you received <strong>{money(details.total * 100)}</strong> in person.</p>}
+      <div className="staff-buttons">
+        <button type="button" className="btn btn--outline" onClick={onCancel}>Go Back</button>
+        <button type="button" className="btn btn--primary" onClick={onConfirm}>{decisions[action]}</button>
+      </div>
+    </dialog>
+  );
+}
+
 function CateringCard({ order, active, busy, act }) {
   const details = order.order_details;
   const run = (action, data) => act("catering", order.reference, action, data);
@@ -119,6 +165,7 @@ function CateringCard({ order, active, busy, act }) {
           <div><dt>Venue</dt><dd>{details.venue}, {details.city}, {details.state}</dd></div>
           <div><dt>Customer</dt><dd>{details.customerName} · <a href={`tel:${details.phone}`}>{details.phone}</a><br />{details.email}</dd></div>
           <div><dt>Reference</dt><dd className="order-reference">{order.reference}</dd></div>
+          <div><dt>Request received</dt><dd>{dateTime.format(new Date(order.created_at))} WAT</dd></div>
         </dl>
         {Object.entries(details.selections).map(([group, items]) => items.length > 0 && <p key={group}><strong className="staff-field-name">{group}:</strong> {items.join(", ")}</p>)}
         {details.notes && <p><strong>Customer notes:</strong> {details.notes}</p>}
@@ -155,6 +202,7 @@ function DeliveryCard({ order, busy, act }) {
         <dl className="order-facts">
           <div><dt>Reference</dt><dd className="order-reference">{order.reference}</dd></div>
           <div><dt>Address and phone</dt><dd>{details.address} · <a href={`tel:${details.phone}`}>{details.phone}</a></dd></div>
+          <div><dt>Order received</dt><dd>{dateTime.format(new Date(order.created_at))} WAT</dd></div>
         </dl>
         {details.notes && <p><strong>Instructions:</strong> {details.notes}</p>}
         <ul className="order-lines order-lines--light">
@@ -175,8 +223,10 @@ function Staff() {
   const [review, setReview] = useState(() => new URLSearchParams(hash.slice(1)).get("review"));
   const [key, setKey] = useState("");
   const [data, setData] = useState(null);
-  const [date, setDate] = useState("");
-  const [appliedDate, setAppliedDate] = useState("");
+  const [filters, setFilters] = useState(initialFilters);
+  const [applied, setApplied] = useState(initialFilters);
+  const [refreshed, setRefreshed] = useState(null);
+  const [decision, setDecision] = useState(null);
   const [view, setView] = useState("catering");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -190,10 +240,12 @@ function Staff() {
   }
 
   async function load(access, filter, reviewToken) {
-    const result = await orderApi(`staff?date=${encodeURIComponent(filter)}`, { headers: headers(access, reviewToken) });
+    const query = new URLSearchParams(filter);
+    const result = await orderApi(`staff?${query}`, { headers: headers(access, reviewToken) });
     setKey(access);
     setData(result);
-    setAppliedDate(filter);
+    setApplied(filter);
+    setRefreshed(new Date());
   }
 
   async function run(work) {
@@ -213,7 +265,7 @@ function Staff() {
     }
   }
 
-  function act(kind, reference, action, values) {
+  function performAction(kind, reference, action, values) {
     run(async () => {
       const result = await orderApi("staff", {
         headers: headers(key, data.reviewedOrder === reference ? review : null),
@@ -222,20 +274,38 @@ function Staff() {
       setMessage(result.notified === false || result.staffNotified === false || result.acknowledged === false
         ? "Saved. One or more emails still need to be sent."
         : "Saved.");
-      await load(key, appliedDate, review);
+      await load(key, applied, review);
     });
+  }
+
+  function act(kind, reference, action, values) {
+    if (Object.hasOwn(decisions, action)) {
+      const order = data[kind].find((entry) => entry.reference === reference);
+      if (order) setDecision({ kind, order, action, values });
+      return;
+    }
+    performAction(kind, reference, action, values);
   }
 
   function clearReview() {
     window.history.replaceState(window.history.state, "", window.location.pathname);
     setReview(null);
     setError("");
-    if (key) run(() => load(key, appliedDate, null));
+    if (key) run(() => load(key, applied, null));
   }
 
-  const approved = data?.catering.filter((order) => order.status === "approved" && order.order_details.eventDate === appliedDate).length;
-  const selectedDate = data?.catering.find((order) => order.reference === data.reviewedOrder)?.order_details.eventDate;
-  const approvedReviewDate = data?.catering.filter((order) => order.status === "approved" && order.order_details.eventDate === selectedDate).length;
+  function updateFilter(field, value) {
+    setFilters((current) => ({ ...current, [field]: value }));
+  }
+
+  const currentPage = applied[`${view}Page`];
+  const matches = Number(data?.[view][0]?.result_count || 0);
+  const scheduleDate = applied.date || data?.catering.find((order) => order.reference === data.reviewedOrder)?.order_details.eventDate;
+
+  function changePage(page) {
+    run(() => load(key, { ...applied, [`${view}Page`]: page }, review));
+  }
+
   return (
     <>
       <Seo title="Staff Orders" />
@@ -246,7 +316,7 @@ function Staff() {
             <form className="order-card order-card--padded staff-login" aria-busy={busy} onSubmit={(event) => {
               event.preventDefault();
               const access = new FormData(event.currentTarget).get("key");
-              run(() => load(access, date, review));
+              run(() => load(access, initialFilters, review));
             }}>
               <div className="staff-login__intro">
                 <span className="order-emblem"><Icon name="briefcase" /></span>
@@ -271,44 +341,79 @@ function Staff() {
                   <h2>Order overview</h2>
                 </div>
                 <div className="staff-buttons">
-                  <button className="btn btn--outline" type="button" disabled={busy} onClick={() => run(() => load(key, appliedDate, review))}>Refresh Orders</button>
-                  <button className="btn btn--dark" type="button" disabled={busy} onClick={() => { setKey(""); setData(null); setMessage(""); setError(""); setView("catering"); }}>Sign Out</button>
+                  <button className="btn btn--outline" type="button" disabled={busy} onClick={() => run(() => load(key, applied, review))}>Refresh Orders</button>
+                  <button className="btn btn--dark" type="button" disabled={busy} onClick={() => { setKey(""); setData(null); setFilters(initialFilters); setMessage(""); setError(""); setView("catering"); }}>Sign Out</button>
                 </div>
               </div>
               {error && <OrderNotice tone="error" role="alert">{error}</OrderNotice>}
               {message && <OrderNotice tone="success" role="status">{message}</OrderNotice>}
               {review && <OrderNotice><div className="staff-toolbar"><span>Opened from a catering review email.</span><button className="btn btn--outline" type="button" disabled={busy} onClick={clearReview}>Close Email Review Link</button></div></OrderNotice>}
               <dl className="staff-stats">
-                <div className="order-card"><dt>Catering requests shown</dt><dd>{data.catering.length}</dd></div>
-                <div className="order-card"><dt>Awaiting review</dt><dd>{data.catering.filter((order) => order.status === "pending").length}</dd></div>
-                <div className="order-card"><dt>Deliveries in progress</dt><dd>{data.delivery.filter((order) => order.delivery_status !== "delivered").length}</dd></div>
+                <div className="order-card"><dt>Catering awaiting review</dt><dd>{data.totals.pending_catering}</dd></div>
+                <div className="order-card"><dt>Deliveries in progress</dt><dd>{data.totals.active_delivery}</dd></div>
+                <div className="order-card"><dt>Delivered, unpaid</dt><dd>{data.totals.unpaid_delivery}</dd></div>
               </dl>
+              <p className="order-muted">Last updated: {dateTime.format(refreshed)} WAT</p>
               <div className="staff-switch" role="group" aria-label="Dashboard view">
                 <button type="button" aria-pressed={view === "catering"} aria-controls="staff-catering" onClick={() => setView("catering")}>Catering</button>
                 <button type="button" aria-pressed={view === "delivery"} aria-controls="staff-delivery" onClick={() => setView("delivery")}>Delivery</button>
               </div>
-              <section id="staff-catering" className="staff-workspace" hidden={view !== "catering"} aria-busy={busy}>
-                <div className="order-card order-card--padded staff-toolbar">
-                  <div><h2>Catering schedule</h2><p className="order-muted">Plan for around five events per day. Check travel, timing, and staffing before approving.</p></div>
-                  <form className="staff-buttons" onSubmit={(event) => {
-                    event.preventDefault();
-                    run(() => load(key, date, review));
-                  }}>
-                    <label className="form-group">
-                      <span className="form-label">Filter by event date</span>
-                      <input className="form-control" type="date" value={date} onChange={(event) => setDate(event.target.value)} />
-                    </label>
-                    <button className="btn btn--primary" type="submit" disabled={busy}>Show Schedule</button>
-                    {appliedDate && <button className="btn btn--outline" type="button" disabled={busy} onClick={() => { setDate(""); run(() => load(key, "", review)); }}>Clear Date</button>}
-                  </form>
+              <form className="order-card order-card--padded staff-buttons" onSubmit={(event) => {
+                event.preventDefault();
+                run(() => load(key, { ...filters, cateringPage: 1, deliveryPage: 1 }, review));
+              }}>
+                <label className="form-group staff-search">
+                  <span className="form-label">Reference, name, or phone</span>
+                  <input className="form-control" type="search" value={filters.search} maxLength={100} onChange={(event) => updateFilter("search", event.target.value)} />
+                </label>
+                <div className="form-group">
+                  <label className="form-label" htmlFor="staff-order-status">Status</label>
+                  {view === "catering" ? (
+                    <select id="staff-order-status" className="form-control" value={filters.cateringStatus} onChange={(event) => updateFilter("cateringStatus", event.target.value)}>
+                      <option value="">All catering statuses</option>
+                      <option value="pending">Awaiting review</option>
+                      <option value="approved">Approved</option>
+                      <option value="rejected">Declined</option>
+                    </select>
+                  ) : (
+                    <select id="staff-order-status" className="form-control" value={filters.deliveryStatus} onChange={(event) => updateFilter("deliveryStatus", event.target.value)}>
+                      <option value="">All delivery statuses</option>
+                      <option value="received">New orders</option>
+                      <option value="dispatched">Dispatched</option>
+                      <option value="unpaid">Delivered, unpaid</option>
+                      <option value="collected">Payment collected</option>
+                    </select>
+                  )}
                 </div>
-                {appliedDate && <p className="order-muted">Approved on {appliedDate}: {approved}</p>}
-                {selectedDate && appliedDate !== selectedDate && <p className="order-muted">Approved on {selectedDate} (email review): {approvedReviewDate}</p>}
+                {view === "catering" && <label className="form-group">
+                  <span className="form-label">Event date</span>
+                  <input className="form-control" type="date" value={filters.date} onChange={(event) => updateFilter("date", event.target.value)} />
+                </label>}
+                <button className="btn btn--primary" type="submit" disabled={busy}>Apply Filters</button>
+                <button className="btn btn--outline" type="button" disabled={busy} onClick={() => { setFilters(initialFilters); run(() => load(key, initialFilters, review)); }}>Clear Filters</button>
+              </form>
+              <section id="staff-catering" className="staff-workspace" hidden={view !== "catering"} aria-busy={busy}>
+                <div className="order-card order-card--padded">
+                  <h2>Catering schedule</h2>
+                  <p className="order-muted">Plan for around five events per day. Check travel, timing, and staffing before approving.</p>
+                </div>
+                {scheduleDate && <p className="order-muted">Approved on {scheduleDate}: {data.totals.approved_date}</p>}
                 {!data.catering.length && <OrderNotice>No catering requests to show.</OrderNotice>}
                 {data.catering.map((order) => (
                   <CateringCard key={order.reference} order={order} active={data.reviewedOrder === order.reference} busy={busy} act={act} />
                 ))}
               </section>
+              {(matches > data.pageSize || currentPage > 1) && (
+                <div className="staff-buttons" role="group" aria-label="Order pages">
+                  <button className="btn btn--outline" type="button" disabled={busy || currentPage === 1} onClick={() => changePage(currentPage - 1)}>Previous Page</button>
+                  <span className="order-muted">Page {currentPage}{matches > 0 ? ` of ${Math.ceil(matches / data.pageSize)}` : ""}</span>
+                  <button className="btn btn--outline" type="button" disabled={busy || currentPage * data.pageSize >= matches} onClick={() => changePage(currentPage + 1)}>Next Page</button>
+                </div>
+              )}
+              {decision && <StaffConfirmation decision={decision} onCancel={() => setDecision(null)} onConfirm={() => {
+                setDecision(null);
+                performAction(decision.kind, decision.order.reference, decision.action, decision.values);
+              }} />}
               <section id="staff-delivery" className="staff-workspace" hidden={view !== "delivery"} aria-busy={busy}>
                 <div className="order-card order-card--padded">
                   <h2>Latest delivery orders</h2>

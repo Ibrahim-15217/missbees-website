@@ -17,11 +17,25 @@ const fields = [
   { name: "phone", label: "Phone number", type: "tel", autoComplete: "tel", minLength: 7, maxLength: 30 },
   { name: "address", label: "Street address", autoComplete: "street-address", minLength: 5, maxLength: 250 },
 ];
+const basketKey = "missbees-delivery-basket";
+
+function loadBasket() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(basketKey));
+    if (!saved || saved.expiresAt < Date.now()) return {};
+    return Object.fromEntries(menu.flatMap(({ id }) => {
+      const quantity = saved.quantities?.[id];
+      return Number.isInteger(quantity) && quantity > 0 && quantity <= 20 ? [[id, quantity]] : [];
+    }));
+  } catch {
+    return {};
+  }
+}
 
 function Delivery() {
   const [config, setConfig] = useState(null);
   const [category, setCategory] = useState("All");
-  const [quantities, setQuantities] = useState({});
+  const [quantities, setQuantities] = useState(loadBasket);
   const [areaId, setAreaId] = useState("");
   const [receipt, setReceipt] = useState(null);
   const [sending, setSending] = useState(false);
@@ -42,6 +56,15 @@ function Delivery() {
       });
     return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    try {
+      if (receipt) sessionStorage.removeItem(basketKey);
+      else sessionStorage.setItem(basketKey, JSON.stringify({ quantities, expiresAt: Date.now() + 2 * 60 * 60 * 1000 }));
+    } catch {
+      // Checkout works without browser storage.
+    }
+  }, [quantities, receipt]);
 
   const area = config?.areas?.find((entry) => entry.id === areaId);
   const items = menu.filter((item) => quantities[item.id] > 0);
@@ -118,15 +141,21 @@ function Delivery() {
             <div className="order-card order-empty">
               <span className="order-emblem"><Icon name="chef" /></span>
               <h2>Delivery orders are currently unavailable</h2>
-              <p className="order-muted">You can still explore what’s on the menu.</p>
+              <p className="order-muted">You can still explore the menu or ask a question about delivery.</p>
               <Button to="/menu">Browse the Menu</Button>
+              <Button to="/contact" variant="outline">Ask About Delivery</Button>
             </div>
           )}
           {config?.demo && (
             <OrderNotice><strong>Preview only.</strong> Sample areas and fees are for testing. Orders will not be fulfilled.</OrderNotice>
           )}
           {receipt && (
-            <OrderReceipt title={receipt.demo ? "Test order saved" : "Order saved"} reference={receipt.reference}>
+            <OrderReceipt title={receipt.demo ? "Test order saved" : "Delivery request received"} reference={receipt.reference}>
+              <p>{receipt.demo ? "This is a test order and won’t be fulfilled." : "The kitchen still needs to review your request. Keep this reference if you need to follow up."}</p>
+              {items.length > 0 && <ul className="order-lines order-lines--light">
+                {items.map((item) => <li key={item.id}><span>{quantities[item.id]} × {item.name}</span><strong>{naira.format(item.price * quantities[item.id])}</strong></li>)}
+              </ul>}
+              {area && <p>Delivery fee: {naira.format(area.fee)}</p>}
               <p>Amount due in person at delivery: <strong>{naira.format(receipt.total)}</strong></p>
               {!receipt.notified && <OrderNotice>Staff notification is pending. Use Retry below to send it again.</OrderNotice>}
             </OrderReceipt>

@@ -1,59 +1,56 @@
-import { useEffect, useCallback } from "react";
+import { useEffect, useRef } from "react";
 
 function Lightbox({ items, index, onClose, onNavigate }) {
   const item = items[index];
-
-  const handleKey = useCallback(
-    (e) => {
-      if (e.key === "Escape") onClose();
-      if (e.key === "ArrowRight") onNavigate((index + 1) % items.length);
-      if (e.key === "ArrowLeft") onNavigate((index - 1 + items.length) % items.length);
-    },
-    [items.length, index, onClose, onNavigate]
-  );
+  const dialog = useRef(null);
 
   useEffect(() => {
-    if (!item) return;
-    document.addEventListener("keydown", handleKey);
+    const element = dialog.current;
+    const trigger = document.activeElement;
+    const previousOverflow = document.body.style.overflow;
+    element.showModal();
     document.body.style.overflow = "hidden";
     return () => {
-      document.removeEventListener("keydown", handleKey);
-      document.body.style.overflow = "";
+      element.close();
+      document.body.style.overflow = previousOverflow;
+      trigger?.focus({ preventScroll: true });
     };
-  }, [handleKey, item]);
-
-  if (!item) return null;
+  }, []);
 
   return (
-    <div className="lightbox" role="dialog" aria-modal="true" aria-label={item.title} onClick={onClose}>
-      <button className="lightbox__btn lightbox__close" onClick={onClose} aria-label="Close lightbox">
+    <dialog ref={dialog} className="lightbox" aria-label="Gallery viewer" onCancel={(event) => {
+      event.preventDefault();
+      onClose();
+    }} onClick={(event) => {
+      if (event.target === event.currentTarget) onClose();
+    }} onKeyDown={(event) => {
+      if (event.key === "ArrowRight") onNavigate((index + 1) % items.length);
+      if (event.key === "ArrowLeft") onNavigate((index - 1 + items.length) % items.length);
+    }}>
+      <button type="button" className="lightbox__btn lightbox__close" onClick={onClose} aria-label="Close lightbox">
         &times;
       </button>
       <button
         className="lightbox__btn lightbox__prev"
-        onClick={(e) => {
-          e.stopPropagation();
-          onNavigate((index - 1 + items.length) % items.length);
-        }}
+        type="button"
+        onClick={() => onNavigate((index - 1 + items.length) % items.length)}
         aria-label="Previous image"
       >
         &#8249;
       </button>
-      <img className="lightbox__img" src={item.image} alt={item.title} onClick={(e) => e.stopPropagation()} />
+      <img className="lightbox__img" src={item.image} alt={item.title} />
       <button
         className="lightbox__btn lightbox__next"
-        onClick={(e) => {
-          e.stopPropagation();
-          onNavigate((index + 1) % items.length);
-        }}
+        type="button"
+        onClick={() => onNavigate((index + 1) % items.length)}
         aria-label="Next image"
       >
         &#8250;
       </button>
-      <p className="lightbox__caption">
+      <p className="lightbox__caption" aria-live="polite">
         {item.title} &mdash; {index + 1} / {items.length}
       </p>
-    </div>
+    </dialog>
   );
 }
 

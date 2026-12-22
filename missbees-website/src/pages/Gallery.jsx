@@ -35,7 +35,7 @@ function Gallery() {
 
       <section className="section section--cream">
         <div className="container">
-<FilterBar
+          <FilterBar
             label="Filter gallery by category"
             categories={galleryCategories}
             active={active}
@@ -55,12 +55,14 @@ function Gallery() {
         </div>
       </section>
 
-      <Lightbox
-        items={items}
-        index={lightboxIndex}
-        onClose={() => setLightboxIndex(null)}
-        onNavigate={setLightboxIndex}
-      />
+      {lightboxIndex !== null && (
+        <Lightbox
+          items={items}
+          index={lightboxIndex}
+          onClose={() => setLightboxIndex(null)}
+          onNavigate={setLightboxIndex}
+        />
+      )}
     </>
   );
 }

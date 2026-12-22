@@ -41,7 +41,7 @@ function About() {
         crumb="About"
         eyebrow="About Us"
         title="The Story of Missbees"
-        sub="Fresh ingredients, authentic recipes and warm hospitality — whether it is a quick lunch or a wedding for five hundred."
+        sub="Nigerian food in Maiduguri and catering for celebrations across Nigeria."
       />
 
       <section className="section section--cream">
@@ -50,7 +50,7 @@ function About() {
             <Reveal className="story-grid__media">
               <img
                 src="https://images.unsplash.com/photo-1552566626-52f8b828add9?auto=format&fit=crop&w=1000&q=80"
-                alt="The Missbees restaurant interior"
+                alt="Sample restaurant interior"
                 loading="lazy"
               />
             </Reveal>
@@ -58,11 +58,6 @@ function About() {
               <span className="section-eyebrow">Our Story</span>
               <h2 className="section-title">How Missbees Began</h2>
               <p className="section-sub">{restaurant.about}</p>
-              <p className="section-sub" style={{ marginTop: "1rem" }}>
-                {restaurant.founding} — {restaurant.name.split(" ")[0]} as a small,
-                family-run kitchen, we have grown into a home for authentic Nigerian
-                flavours and the trusted caterer for celebrations across the city.
-              </p>
             </Reveal>
           </div>
 
@@ -71,7 +66,7 @@ function About() {
               <SectionTitle
                 eyebrow="Our Mission"
                 title="To feed every celebration"
-                sub="Fresh ingredients, authentic recipes and warm hospitality — whether it is a quick lunch or a wedding for five hundred. That mission has never changed."
+                sub="From everyday meals to celebrations, we focus on Nigerian flavours and warm hospitality."
                 center
               />
             </Reveal>
@@ -93,9 +88,9 @@ function About() {
         <div className="container">
           <Reveal>
             <SectionTitle
-              eyebrow="Founder & Team"
+              eyebrow="Sample Team Profiles"
               title="The People Behind the Taste"
-              sub="A team that cares about your experience as much as your plate."
+              sub="Example profiles and stock images. The owner will confirm names and provide team photos."
               center
             />
           </Reveal>
@@ -104,7 +99,7 @@ function About() {
               <Reveal key={member.name} delay={(i % 3) * 100}>
                 <article className="team-card">
                   <div className="team-card__media">
-                    <img src={member.image} alt={member.name} loading="lazy" />
+                     <img src={member.image} alt="" loading="lazy" />
                   </div>
                   <div className="team-card__body">
                     <h3 className="team-card__name">{member.name}</h3>
@@ -117,36 +112,6 @@ function About() {
         </div>
       </section>
 
-      <section className="section section--white">
-        <div className="container">
-          <div className="stats">
-            <Reveal>
-              <div>
-                <div className="stats__num">100%</div>
-                <div className="stats__label">Fresh Daily</div>
-              </div>
-            </Reveal>
-            <Reveal delay={100}>
-              <div>
-                <div className="stats__num">500+</div>
-                <div className="stats__label">Events Served</div>
-              </div>
-            </Reveal>
-            <Reveal delay={200}>
-              <div>
-                <div className="stats__num">30+</div>
-                <div className="stats__label">Menu Dishes</div>
-              </div>
-            </Reveal>
-            <Reveal delay={300}>
-              <div>
-                <div className="stats__num">4.9</div>
-                <div className="stats__label">Guest Rating</div>
-              </div>
-            </Reveal>
-          </div>
-        </div>
-      </section>
     </>
   );
 }

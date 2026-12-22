@@ -4,6 +4,7 @@ import menuItems from "../data/menu";
 import galleryItems from "../data/gallery";
 import testimonials from "../data/testimonials";
 import { upcomingEvents, newsItems } from "../data/events";
+import { nigeriaToday } from "../data/catering";
 import Button from "../components/Button";
 import SectionTitle from "../components/SectionTitle";
 import FoodCard from "../components/FoodCard";
@@ -15,10 +16,12 @@ import Seo from "../components/Seo";
 
 const heroBg =
   "https://images.unsplash.com/photo-1414235077428-338989a2e8c0?auto=format&fit=crop&w=1800&q=80";
+const eventMonth = new Intl.DateTimeFormat("en-NG", { month: "short", timeZone: "UTC" });
 
 function Home() {
   const featured = menuItems.filter((m) => m.featured).slice(0, 6);
   const preview = galleryItems.slice(0, 6);
+  const futureEvents = upcomingEvents.filter(({ date }) => date >= nigeriaToday());
 
   return (
     <>
@@ -35,17 +38,17 @@ function Home() {
           <Reveal>
             <span className="hero__badge">100% Nigerian Flavours &amp; Catering</span>
             <h1 className="hero__title">
-              <em>Authentic Taste.</em>
+              <em>Nigerian meals.</em>
               <br />
-              Memorable Experience.
+              Catering for your celebration.
             </h1>
-            <p className="hero__sub">{restaurant.description}</p>
+            <p className="hero__sub">Order food for delivery in Maiduguri, or request a catering quote for an event anywhere in Nigeria.</p>
             <div className="hero__cta">
-              <Button to="/menu" variant="gold" size="lg">
-                Explore Our Menu
+              <Button to="/delivery" variant="gold" size="lg">
+                Order Food
               </Button>
-              <Button to="/contact" variant="outline" size="lg">
-                Contact Us
+              <Button to="/catering" variant="outline" size="lg">
+                Request Catering
               </Button>
             </div>
           </Reveal>
@@ -59,7 +62,7 @@ function Home() {
             <Reveal className="story-grid__media">
               <img
                 src="https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1000&q=80"
-                alt="Inside the Missbees restaurant"
+                alt="Sample restaurant interior"
                 loading="lazy"
               />
             </Reveal>
@@ -185,7 +188,7 @@ function Home() {
             {preview.map((item, i) => (
               <Reveal key={item.id} delay={(i % 3) * 100}>
                 <Link to="/gallery" aria-label={`View gallery: ${item.title}`}>
-                  <GalleryCard item={item} onOpen={() => {}} />
+                  <GalleryCard item={item} />
                 </Link>
               </Reveal>
             ))}
@@ -205,8 +208,9 @@ function Home() {
         <div className="container">
           <Reveal>
             <SectionTitle
-              eyebrow="What People Say"
-              title="Loved by Our Guests"
+              eyebrow="Preview Content"
+              title="Sample Guest Feedback"
+              sub="Example testimonials for the demo. Owner-approved reviews will replace these."
               center
             />
           </Reveal>
@@ -234,29 +238,29 @@ function Home() {
             <SectionTitle
               eyebrow="What's Happening"
               title="Events & News"
-              sub="Come to our next event, or keep up with what is new at Missbees."
+              sub="Example updates shown for the demo."
               center
             />
           </Reveal>
-          <div className="events-grid">
-            <div>
+          <div className={futureEvents.length ? "events-grid" : undefined}>
+            {futureEvents.length > 0 && <div>
               <h3 className="events-col-title">Upcoming Events</h3>
-              {upcomingEvents.map((ev, i) => (
+              {futureEvents.map((ev, i) => (
                 <Reveal key={ev.id} delay={i * 100}>
                   <article className="event-card">
                     <div className="event-card__date" aria-hidden="true">
-                      <span className="event-card__day">{ev.date.split(" ")[1]}</span>
-                      <span className="event-card__month">{ev.date.split(" ")[0]}</span>
+                      <span className="event-card__day">{ev.date.slice(-2)}</span>
+                      <span className="event-card__month">{eventMonth.format(new Date(`${ev.date}T00:00:00Z`))}</span>
                     </div>
                     <div className="event-card__body">
                       <h4 className="event-card__title">{ev.title}</h4>
-                      <p className="event-card__meta">{ev.location} &middot; {ev.time}</p>
+                      <p className="event-card__meta">{ev.location} &middot; <time dateTime={ev.date}>{ev.date}</time> &middot; {ev.time}</p>
                       <p className="event-card__text">{ev.text}</p>
                     </div>
                   </article>
                 </Reveal>
               ))}
-            </div>
+            </div>}
 
             <div>
               <h3 className="events-col-title">Latest Updates</h3>
@@ -281,8 +285,8 @@ function Home() {
             <Reveal>
               <SectionTitle
                 eyebrow="Visit Us"
-                title="Opening Hours"
-                sub="Come hungry — we are here to feed you."
+                title={restaurant.openingHoursConfirmed ? "Opening Hours" : "Sample Opening Hours"}
+                sub={restaurant.openingHoursConfirmed ? undefined : "Hours are awaiting confirmation from the restaurant."}
               />
               <div className="hours" style={{ maxWidth: "none", background: "var(--color-bg-dark)", borderRadius: "var(--radius)", padding: "1.6rem 1.8rem" }}>
                 <OpeningHours compact />
@@ -291,17 +295,17 @@ function Home() {
             <Reveal delay={120}>
               <SectionTitle
                 eyebrow="Find Us"
-                title="Our Location"
-                sub={restaurant.address}
+                title="Where We Serve"
+                sub={restaurant.address || "Food delivery in Maiduguri and event catering across Nigeria."}
               />
               <div className="info-line">
                 <span className="info-line__icon"><Icon name="pin" /></span>
                 <div>
-                  <div className="info-line__label">Address</div>
-                  <div className="info-line__value">{restaurant.address}</div>
+                  <div className="info-line__label">{restaurant.address ? "Address" : "Delivery area"}</div>
+                  <div className="info-line__value">{restaurant.address || restaurant.deliveryCity}</div>
                 </div>
               </div>
-              <div className="info-line">
+              {restaurant.phone && <div className="info-line">
                 <span className="info-line__icon"><Icon name="phone" /></span>
                 <div>
                   <div className="info-line__label">Call Us</div>
@@ -309,11 +313,11 @@ function Home() {
                     <a href={`tel:${restaurant.phone}`}>{restaurant.phone}</a>
                   </div>
                 </div>
-              </div>
+              </div>}
               <div style={{ display: "flex", flexWrap: "wrap", gap: "0.8rem" }}>
-                <Button href={restaurant.mapDirections} variant="primary">
+                {restaurant.mapDirections && <Button href={restaurant.mapDirections} variant="primary">
                   Get Directions
-                </Button>
+                </Button>}
                 <Button to="/contact" variant="dark">
                   Contact Page
                 </Button>

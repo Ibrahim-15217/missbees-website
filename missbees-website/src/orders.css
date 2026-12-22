@@ -400,6 +400,24 @@
 .staff-editor { display: grid; gap: 0.7rem; padding: var(--order-padding); border: 1px solid var(--order-border); border-radius: var(--radius-sm); background: var(--order-soft); }
 .staff-quote-line { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) auto; align-items: end; gap: 0.65rem; }
 .staff-quote-line .btn { padding-inline: 0.75rem; font-size: 0.82rem; }
+.staff-search { flex: 1 1 14rem; }
+
+.staff-confirmation {
+  width: min(32rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  padding: var(--order-padding);
+  border: 1px solid var(--order-border);
+  border-top: 3px solid var(--color-gold);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  box-shadow: var(--shadow-lg);
+  overflow: auto;
+}
+
+.staff-confirmation[open] { display: grid; gap: 0.9rem; }
+.staff-confirmation::backdrop { background: rgba(21, 16, 15, 0.65); }
 
 @media (min-width: 880px) and (min-height: 700px) {
   .order-panel--sticky { position: sticky; top: calc(var(--nav-height) + 1rem); }

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { NavLink } from "react-router-dom";
 import Button from "./Button";
 
@@ -15,6 +15,7 @@ const links = [
 function Navbar() {
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const toggle = useRef(null);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 10);
@@ -24,9 +25,24 @@ function Navbar() {
   }, []);
 
   useEffect(() => {
-    document.body.style.overflow = open ? "hidden" : "";
+    if (!open) return undefined;
+    const mobile = window.matchMedia("(max-width: 940px)");
+    const previousOverflow = document.body.style.overflow;
+    const handleResize = (event) => {
+      if (!event.matches) setOpen(false);
+    };
+    const handleEscape = (event) => {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      toggle.current?.focus();
+    };
+    mobile.addEventListener("change", handleResize);
+    document.addEventListener("keydown", handleEscape);
+    document.body.style.overflow = "hidden";
     return () => {
-      document.body.style.overflow = "";
+      mobile.removeEventListener("change", handleResize);
+      document.removeEventListener("keydown", handleEscape);
+      document.body.style.overflow = previousOverflow;
     };
   }, [open]);
 
@@ -43,17 +59,20 @@ function Navbar() {
         </NavLink>
 
         <button
+          type="button"
+          ref={toggle}
           className={`nav__toggle ${open ? "open" : ""}`}
           onClick={() => setOpen((v) => !v)}
           aria-label="Toggle navigation menu"
           aria-expanded={open}
+          aria-controls="site-navigation"
         >
           <span />
           <span />
           <span />
         </button>
 
-        <nav className={`nav__links ${open ? "open" : ""}`} aria-label="Main navigation">
+        <nav id="site-navigation" className={`nav__links ${open ? "open" : ""}`} aria-label="Main navigation">
           {links.map((link) => (
             <NavLink
               key={link.to}
@@ -68,8 +87,8 @@ function Navbar() {
             </NavLink>
           ))}
           <div className="nav__cta">
-            <Button to="/menu" variant="gold" size="sm" onClick={close}>
-              View Menu
+            <Button to="/delivery" variant="gold" size="sm" onClick={close}>
+              Order Delivery
             </Button>
           </div>
         </nav>

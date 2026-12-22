@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Routes, Route, useLocation } from "react-router-dom";
 import restaurant from "./data/restaurant";
 import Navbar from "./components/Navbar";
@@ -32,16 +32,16 @@ const restaurantSchema = {
   "@type": "Restaurant",
   name: restaurant.name,
   image: "/images/logo.jpg",
-  telephone: restaurant.phone,
-  email: restaurant.email,
+  telephone: restaurant.phone || undefined,
+  email: restaurant.email || undefined,
   servesCuisine: "Nigerian",
   priceRange: "NGN",
-  address: {
+  address: restaurant.address ? {
     "@type": "PostalAddress",
     streetAddress: restaurant.address,
     addressCountry: "NG",
-  },
-  openingHoursSpecification: restaurant.openingHours.map((row) => {
+  } : undefined,
+  openingHoursSpecification: restaurant.openingHoursConfirmed ? restaurant.openingHours.map((row) => {
     const [opens, closes] = row.hours.split("–").map((s) => s.trim());
     return {
       "@type": "OpeningHoursSpecification",
@@ -49,25 +49,34 @@ const restaurantSchema = {
       opens: to24h(opens),
       closes: to24h(closes || opens),
     };
-  }),
+  }) : undefined,
   sameAs: Object.values(restaurant.socialMedia),
 };
 
-function ScrollToTop() {
-  const { pathname } = useLocation();
-  useEffect(() => {
-    window.scrollTo({ top: 0, behavior: "instant" });
-  }, [pathname]);
-  return null;
-}
+const orderRoutes = new Set(["/delivery", "/catering", "/pay", "/staff"]);
 
 function App() {
+  const { pathname } = useLocation();
+  const main = useRef(null);
+  const previousPath = useRef(pathname);
+  const transaction = orderRoutes.has(pathname.toLowerCase().replace(/\/+$/, ""));
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+    if (previousPath.current !== pathname) main.current?.focus({ preventScroll: true });
+    previousPath.current = pathname;
+  }, [pathname]);
+
   return (
     <>
       <JsonLd data={restaurantSchema} />
-      <ScrollToTop />
+      <a className="skip-link" href="#main-content" onClick={(event) => {
+        event.preventDefault();
+        main.current?.focus({ preventScroll: true });
+        main.current?.scrollIntoView({ behavior: "instant" });
+      }}>Skip to content</a>
       <Navbar />
-      <main>
+      <main id="main-content" ref={main} tabIndex={-1}>
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/about" element={<About />} />
@@ -83,8 +92,8 @@ function App() {
         </Routes>
       </main>
       <Footer />
-      <WhatsAppFloat />
-      <ScrollTop />
+      {!transaction && <WhatsAppFloat />}
+      {!transaction && <ScrollTop />}
     </>
   );
 }

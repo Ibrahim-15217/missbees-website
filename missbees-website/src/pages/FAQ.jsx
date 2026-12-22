@@ -1,32 +1,21 @@
-import { useEffect, useRef, useState } from "react";
+import { useId, useState } from "react";
 import faqs from "../data/faq";
 import PageHero from "../components/PageHero";
 import Seo from "../components/Seo";
 import Reveal from "../components/Reveal";
 
 function FaqItem({ faq, isOpen, onToggle }) {
-  const panelRef = useRef(null);
-  const [height, setHeight] = useState(0);
-
-  useEffect(() => {
-    if (isOpen && panelRef.current) {
-      setHeight(panelRef.current.scrollHeight);
-    }
-  }, [isOpen]);
+  const panelId = useId();
 
   return (
     <div className={`acc__item ${isOpen ? "open" : ""}`}>
-      <button className="acc__btn" onClick={onToggle} aria-expanded={isOpen}>
+      <button type="button" className="acc__btn" onClick={onToggle} aria-expanded={isOpen} aria-controls={panelId}>
         <span>{faq.q}</span>
         <span className="acc__icon" aria-hidden="true">
           +
         </span>
       </button>
-      <div
-        className="acc__panel"
-        ref={panelRef}
-        style={{ maxHeight: isOpen ? `${height}px` : 0 }}
-      >
+      <div id={panelId} hidden={!isOpen}>
         <p className="acc__panel-inner">{faq.a}</p>
       </div>
     </div>

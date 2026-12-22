@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import menu from "../src/data/menu.js";
-import { eventTypes, nigeriaToday, selectionGroups, states } from "../src/data/catering.js";
+import { eventTypes, selectionGroups, states } from "../src/data/catering.js";
 import { notifyDeliveryStaff } from "./delivery.js";
 import { getDatabase, orderEndpoint, phoneNumber, readOrder, RequestError, sendOrderEmail, text, uuid } from "./orders.js";
 
@@ -42,9 +42,9 @@ function eventDateIsValid(value) {
 function requestDetails(input, demo) {
   const { kind, eventDate, eventTime, state, eventType, guests } = input;
   if (kind !== "standard" && kind !== "custom") throw new RequestError(400, "Choose a catering request type.");
-  if (!eventDateIsValid(eventDate) || eventDate < nigeriaToday() ||
-      typeof eventTime !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(eventTime)) {
-    throw new RequestError(400, "Enter a valid event date and time.");
+  if (!eventDateIsValid(eventDate) || typeof eventTime !== "string" ||
+      !/^([01]\d|2[0-3]):[0-5]\d$/.test(eventTime) || Date.parse(`${eventDate}T${eventTime}:00+01:00`) <= Date.now()) {
+    throw new RequestError(400, "Enter an event date and time in the future (Nigeria time).");
   }
   if (!states.includes(state) || !eventTypes.includes(eventType) ||
       !Number.isInteger(guests) || guests < 1 || guests > 100000) {
@@ -213,13 +213,77 @@ export function createCateringHandler(env = process.env, database, sendEmail = s
   });
 }
 
-const cateringColumns = `c.reference, c.order_details, c.status, c.quote, c.rejection_reason,
+const cateringColumns = `c.reference, c.created_at, c.order_details, c.status, c.quote, c.rejection_reason,
   c.staff_notified_at, c.acknowledged_at, c.decision_notified_at,
   COALESCE((SELECT SUM(amount_kobo) FROM catering_payments WHERE order_reference = c.reference), 0) AS paid_kobo`;
+const pageSize = 20;
+const cateringStatuses = ["", "pending", "approved", "rejected"];
+const deliveryStatuses = ["", "received", "dispatched", "unpaid", "collected"];
 const deliveryTransitions = {
   dispatch: ["received", "dispatched"],
   deliver: ["dispatched", "delivered"],
 };
+
+async function staffOrders(db, params, reviewedOrder) {
+  const date = params.get("date") || null;
+  const search = (params.get("search") || "").trim().toLowerCase();
+  const cateringStatus = params.get("cateringStatus") || "";
+  const deliveryStatus = params.get("deliveryStatus") || "";
+  const cateringPage = Number(params.get("cateringPage") || 1);
+  const deliveryPage = Number(params.get("deliveryPage") || 1);
+  if (date && !eventDateIsValid(date)) throw new RequestError(400, "Choose a valid schedule date.");
+  if (search.length > 100 || !cateringStatuses.includes(cateringStatus) || !deliveryStatuses.includes(deliveryStatus) ||
+      [cateringPage, deliveryPage].some((page) => !Number.isInteger(page) || page < 1 || page > 10000)) {
+    throw new RequestError(400, "Check your order filters and try again.");
+  }
+  const phone = /^[+\d ()-]+$/.test(search) ? search.replace(/\D/g, "") : "";
+  const [catering, delivery, totals] = await Promise.all([
+    db.query(
+      `SELECT ${cateringColumns}, COUNT(*) OVER() AS result_count
+       FROM catering_orders c
+       WHERE reference = $2 OR (
+         ($1::date IS NULL OR event_date = $1::date) AND ($3 = '' OR status = $3)
+         AND ($4 = '' OR strpos(reference::text, $4) > 0 OR strpos(lower(order_details->>'customerName'), $4) > 0
+              OR ($5 <> '' AND strpos(regexp_replace(order_details->>'phone', '[^0-9]', '', 'g'), $5) > 0))
+       )
+       ORDER BY (reference = $2) DESC NULLS LAST, (status = 'pending') DESC,
+                (event_date >= (now() AT TIME ZONE 'Africa/Lagos')::date) DESC,
+                CASE WHEN event_date >= (now() AT TIME ZONE 'Africa/Lagos')::date THEN event_date END,
+                event_date DESC, order_details->>'eventTime', reference
+       LIMIT $6 OFFSET $7`,
+      [date, reviewedOrder, cateringStatus, search, phone, pageSize, (cateringPage - 1) * pageSize],
+    ),
+    db.query(
+      `SELECT reference, created_at, order_details, delivery_status, paid_at, staff_notified_at,
+              COUNT(*) OVER() AS result_count
+       FROM delivery_orders
+       WHERE ($1 = '' OR delivery_status = $1
+              OR ($1 = 'unpaid' AND delivery_status = 'delivered' AND paid_at IS NULL)
+              OR ($1 = 'collected' AND paid_at IS NOT NULL))
+         AND ($2 = '' OR strpos(reference::text, $2) > 0 OR strpos(lower(order_details->>'customerName'), $2) > 0
+              OR ($3 <> '' AND strpos(regexp_replace(order_details->>'phone', '[^0-9]', '', 'g'), $3) > 0))
+       ORDER BY (paid_at IS NULL) DESC, created_at DESC, reference
+       LIMIT $4 OFFSET $5`,
+      [deliveryStatus, search, phone, pageSize, (deliveryPage - 1) * pageSize],
+    ),
+    db.query(
+      `SELECT
+         (SELECT COUNT(*) FROM catering_orders WHERE status = 'pending') AS pending_catering,
+         (SELECT COUNT(*) FROM delivery_orders WHERE delivery_status <> 'delivered') AS active_delivery,
+         (SELECT COUNT(*) FROM delivery_orders WHERE delivery_status = 'delivered' AND paid_at IS NULL) AS unpaid_delivery,
+         (SELECT COUNT(*) FROM catering_orders WHERE status = 'approved' AND
+          event_date = COALESCE($1::date, (SELECT event_date FROM catering_orders WHERE reference = $2))) AS approved_date`,
+      [date, reviewedOrder],
+    ),
+  ]);
+  return {
+    catering: catering.rows,
+    delivery: delivery.rows,
+    reviewedOrder,
+    pageSize,
+    totals: totals.rows[0],
+  };
+}
 
 async function deliveryAction(db, input, env) {
   const { action, reference } = input;
@@ -248,25 +312,7 @@ export function createStaffHandler(env = process.env, database, sendEmail = send
     const reviewedOrder = review ? reviewReference(review, env) : null;
 
     if (req.method === "GET") {
-      const date = new URL(req.url, "http://localhost").searchParams.get("date");
-      if (date && !eventDateIsValid(date)) throw new RequestError(400, "Choose a valid schedule date.");
-      const [catering, delivery] = await Promise.all([
-        db.query(
-          `SELECT ${cateringColumns} FROM catering_orders c
-           WHERE ($1::date IS NULL OR event_date = $1::date OR event_date =
-                  (SELECT event_date FROM catering_orders WHERE reference = $2))
-           ORDER BY (reference = $2) DESC NULLS LAST,
-                    (event_date >= (now() AT TIME ZONE 'Africa/Lagos')::date) DESC,
-                    CASE WHEN event_date >= (now() AT TIME ZONE 'Africa/Lagos')::date THEN event_date END,
-                    event_date DESC, order_details->>'eventTime' LIMIT 100`,
-          [date || null, reviewedOrder],
-        ),
-        db.query(
-          `SELECT reference, order_details, delivery_status, paid_at, staff_notified_at
-           FROM delivery_orders ORDER BY created_at DESC LIMIT 100`,
-        ),
-      ]);
-      return { catering: catering.rows, delivery: delivery.rows, reviewedOrder };
+      return staffOrders(db, new URL(req.url, "http://localhost").searchParams, reviewedOrder);
     }
 
     const input = await readOrder(req);

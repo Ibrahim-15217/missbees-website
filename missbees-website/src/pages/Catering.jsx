@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import PageHero from "../components/PageHero";
+import Button from "../components/Button";
 import Seo from "../components/Seo";
 import Icon from "../components/icons";
 import { OrderNotice, OrderReceipt, OrderStep } from "../components/OrderUI";
@@ -87,6 +88,7 @@ function Catering() {
             <div className="order-card order-empty">
               <span className="order-emblem"><Icon name="party" /></span>
               <h2>Online catering requests are currently unavailable</h2>
+              <Button to="/contact">Ask About Catering</Button>
             </div>
           )}
           {receipt && (

@@ -1,11 +1,16 @@
 function GalleryCard({ item, onOpen }) {
-  return (
-    <figure className="g-card" onClick={() => onOpen(item)} role="button" tabIndex={0} aria-label={`Open image: ${item.title}`} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && onOpen(item)}>
-      <img src={item.image} alt={item.title} loading="lazy" />
-      <figcaption className="g-card__overlay">
+  const content = (
+    <>
+      <img src={item.image} alt="" loading="lazy" />
+      <span className="g-card__overlay">
         <span className="g-card__title">{item.title}</span>
-      </figcaption>
-    </figure>
+      </span>
+    </>
+  );
+  return onOpen ? (
+    <button type="button" className="g-card" aria-label={`Open image: ${item.title}`} onClick={onOpen}>{content}</button>
+  ) : (
+    <span className="g-card">{content}</span>
   );
 }
 

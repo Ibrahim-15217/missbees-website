@@ -20,10 +20,6 @@ function FilterBar({ label, categories, active, onChange }) {
     if (el) {
       el.addEventListener("scroll", updateOverflow, { passive: true });
       window.addEventListener("resize", updateOverflow);
-      const activeBtn = el.querySelector(".filter-btn.active");
-      if (activeBtn) {
-        activeBtn.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
-      }
       return () => {
         el.removeEventListener("scroll", updateOverflow);
         window.removeEventListener("resize", updateOverflow);
@@ -32,7 +28,8 @@ function FilterBar({ label, categories, active, onChange }) {
   }, [categories]);
 
   const scrollByAmount = (amount) => {
-    barRef.current?.scrollBy({ left: amount, behavior: "smooth" });
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    barRef.current?.scrollBy({ left: amount, behavior: reduceMotion ? "instant" : "smooth" });
   };
 
   return (

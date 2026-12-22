@@ -1,11 +1,13 @@
+import restaurant from "./restaurant";
+
 const faqs = [
   {
     q: "Where is Missbees located?",
-    a: "We are located at 123 Example Street, Abuja, Nigeria. You can find us on Google Maps from the Contact page and get directions from anywhere.",
+    a: restaurant.address ? `The restaurant address is ${restaurant.address}. See Contact for more details.` : "Food delivery serves supported areas of Maiduguri. The branch address will be published once confirmed.",
   },
   {
     q: "What are your opening hours?",
-    a: "We are open Monday to Saturday from 10:00 AM to 10:00 PM, and on Sundays from 12:00 PM to 10:00 PM. Times may change on public holidays.",
+    a: restaurant.openingHoursConfirmed ? "See the opening hours on the Home page. Hours may change on public holidays." : "The branch’s final opening hours are awaiting confirmation. The schedule shown on Home is an example.",
   },
   {
     q: "Do you offer catering for events?",
@@ -13,7 +15,7 @@ const faqs = [
   },
   {
     q: "Can I place an order for takeaway?",
-    a: "Yes, takeaway is available. Call or WhatsApp us with your order and we will have it ready for collection.",
+    a: "Use the Contact page to ask the team about takeaway and collection arrangements.",
   },
   {
     q: "Do you deliver?",
