@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import Button from "../components/Button";
 import FilterBar from "../components/FilterBar";
 import PageHero from "../components/PageHero";
@@ -6,12 +7,8 @@ import Seo from "../components/Seo";
 import Icon from "../components/icons";
 import { OrderNotice, OrderReceipt, OrderStep } from "../components/OrderUI";
 import menu, { categories } from "../data/menu";
+import { menuPrice } from "../order-api";
 
-const naira = new Intl.NumberFormat("en-NG", {
-  style: "currency",
-  currency: "NGN",
-  maximumFractionDigits: 0,
-});
 const fields = [
   { name: "customerName", label: "Full name", autoComplete: "name", minLength: 2, maxLength: 100 },
   { name: "phone", label: "Phone number", type: "tel", autoComplete: "tel", minLength: 7, maxLength: 30 },
@@ -33,15 +30,28 @@ function loadBasket() {
 }
 
 function Delivery() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const selectedDish = menu.find((item) => item.id === location.state?.dishId);
   const [config, setConfig] = useState(null);
-  const [category, setCategory] = useState("All");
-  const [quantities, setQuantities] = useState(loadBasket);
+  const [category, setCategory] = useState(selectedDish?.category || "All");
+  const [quantities, setQuantities] = useState(() => {
+    const basket = loadBasket();
+    if (selectedDish) basket[selectedDish.id] ||= 1;
+    return basket;
+  });
   const [areaId, setAreaId] = useState("");
   const [receipt, setReceipt] = useState(null);
   const [sending, setSending] = useState(false);
   const [pending, setPending] = useState(null);
   const [error, setError] = useState("");
   const sendingRef = useRef(false);
+
+  useEffect(() => {
+    if (selectedDish) {
+      navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null });
+    }
+  }, [selectedDish, location.pathname, location.search, navigate]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -153,17 +163,17 @@ function Delivery() {
             <OrderReceipt title={receipt.demo ? "Test order saved" : "Delivery request received"} reference={receipt.reference}>
               <p>{receipt.demo ? "This is a test order and won’t be fulfilled." : "The kitchen still needs to review your request. Keep this reference if you need to follow up."}</p>
               {items.length > 0 && <ul className="order-lines order-lines--light">
-                {items.map((item) => <li key={item.id}><span>{quantities[item.id]} × {item.name}</span><strong>{naira.format(item.price * quantities[item.id])}</strong></li>)}
+                {items.map((item) => <li key={item.id}><span>{quantities[item.id]} × {item.name}</span><strong>{menuPrice(item.price * quantities[item.id])}</strong></li>)}
               </ul>}
-              {area && <p>Delivery fee: {naira.format(area.fee)}</p>}
-              <p>Amount due in person at delivery: <strong>{naira.format(receipt.total)}</strong></p>
+              {area && <p>Delivery fee: {menuPrice(area.fee)}</p>}
+              <p>Amount due in person at delivery: <strong>{menuPrice(receipt.total)}</strong></p>
               {!receipt.notified && <OrderNotice>Staff notification is pending. Use Retry below to send it again.</OrderNotice>}
             </OrderReceipt>
           )}
           {config?.enabled && !receipt && (
             <form className="order-layout" onSubmit={submit} aria-busy={sending}>
               <div className="order-mobile-basket">
-                <p aria-live="polite"><strong>{portions} {portions === 1 ? "portion" : "portions"}</strong><span>{naira.format(subtotal)}</span></p>
+                <p aria-live="polite"><strong>{portions} {portions === 1 ? "portion" : "portions"}</strong><span>{menuPrice(subtotal)}</span></p>
                 <a href="#delivery-details">Delivery details <span aria-hidden="true">↓</span></a>
               </div>
               <div className="order-stack">
@@ -177,7 +187,7 @@ function Delivery() {
                           <img src={item.image} alt="" width="52" height="52" loading="lazy" decoding="async" />
                           <div className="order-dish__info">
                             <label htmlFor={`quantity-${item.id}`}>{item.name}</label>
-                            <span>{naira.format(item.price)}</span>
+                            <span>{menuPrice(item.price)}</span>
                           </div>
                           <div className="order-quantity">
                             <button type="button" aria-label={`Remove one ${item.name}`} disabled={!quantity} onClick={() => updateQuantity(item.id, quantity - 1)}>−</button>
@@ -195,7 +205,7 @@ function Delivery() {
                       <label className="form-label" htmlFor="delivery-area">Delivery area</label>
                       <select id="delivery-area" className="form-control" required value={areaId} onChange={(event) => setAreaId(event.target.value)}>
                         <option value="">Select an area</option>
-                        {config.areas.map(({ id, name, fee }) => <option key={id} value={id}>{name} · {naira.format(fee)}</option>)}
+                        {config.areas.map(({ id, name, fee }) => <option key={id} value={id}>{name} · {menuPrice(fee)}</option>)}
                       </select>
                     </div>
                     {fields.map(({ label, name, ...attributes }) => (
@@ -216,13 +226,13 @@ function Delivery() {
                 <h2>Order summary</h2>
                 {items.length ? (
                   <ul className="order-lines">
-                    {items.map((item) => <li key={item.id}><span>{quantities[item.id]} × {item.name}</span><strong>{naira.format(item.price * quantities[item.id])}</strong></li>)}
+                    {items.map((item) => <li key={item.id}><span>{quantities[item.id]} × {item.name}</span><strong>{menuPrice(item.price * quantities[item.id])}</strong></li>)}
                   </ul>
                 ) : <p className="order-panel__muted">Your basket is empty. Add a dish to get started.</p>}
                 <dl className="order-totals" aria-live="polite">
-                  <div><dt>Food subtotal</dt><dd>{naira.format(subtotal)}</dd></div>
-                  <div><dt>Delivery fee</dt><dd>{area ? naira.format(area.fee) : "Select an area"}</dd></div>
-                  <div className="order-totals__total"><dt>Total due in person</dt><dd>{area ? naira.format(total) : "—"}</dd></div>
+                  <div><dt>Food subtotal</dt><dd>{menuPrice(subtotal)}</dd></div>
+                  <div><dt>Delivery fee</dt><dd>{area ? menuPrice(area.fee) : "Select an area"}</dd></div>
+                  <div className="order-totals__total"><dt>Total due in person</dt><dd>{area ? menuPrice(total) : "—"}</dd></div>
                 </dl>
                 <p className="order-panel__muted">Pay when your order is delivered.</p>
                 {error && <OrderNotice tone="error" role="alert">{error}</OrderNotice>}

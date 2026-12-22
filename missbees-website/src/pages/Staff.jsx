@@ -3,7 +3,7 @@ import { useLocation } from "react-router-dom";
 import PageHero from "../components/PageHero";
 import Seo from "../components/Seo";
 import Icon from "../components/icons";
-import { OrderNotice } from "../components/OrderUI";
+import { CopyOrderValue, OrderNotice } from "../components/OrderUI";
 import { money, orderApi } from "../order-api";
 
 const deliveryActions = {
@@ -133,18 +133,24 @@ function StaffConfirmation({ decision, onCancel, onConfirm }) {
       event.preventDefault();
       onCancel();
     }}>
-      <h2 id="staff-confirmation-title">{action === "approve" ? "Review the quote" : action === "reject" ? "Decline this request?" : "Confirm payment collection"}</h2>
-      <p>{details.customerName}{details.eventDate ? ` · Event on ${details.eventDate} at ${details.eventTime} WAT` : ""}</p>
+      <h2 id="staff-confirmation-title">{action === "approve" ? "Review the quote" : action === "reject" ? "Decline this request?" : "Record payment for this order"}</h2>
+      <p><strong>Customer:</strong> {details.customerName}{details.eventDate ? ` · Event on ${details.eventDate} at ${details.eventTime} WAT` : ""}</p>
       {action === "approve" && (
         <>
           <ul className="order-lines order-lines--light">
             {values.items.map((item, index) => <li key={index}><span>{item.label}</span><strong>{money(item.amountKobo)}</strong></li>)}
           </ul>
-          <p><strong>Total: {money(quoteTotal)}</strong>. The customer will receive this quote by email.</p>
+          <p><strong>Total: {money(quoteTotal)}</strong>. {details.demo ? "The quote email follows the staging recipient settings." : "The customer will receive this quote by email."}</p>
         </>
       )}
       {action === "reject" && <p>The customer will be notified by email.{values?.reason ? ` Reason: ${values.reason}` : ""}</p>}
-      {action === "collect" && <p>Confirm you received <strong>{money(details.total * 100)}</strong> in person.</p>}
+      {action === "collect" && (
+        <>
+          <p className="order-reference"><strong>Order reference:</strong> {order.reference}</p>
+          <p><strong>Amount to record:</strong> {money(details.total * 100)}</p>
+          <p>Has the rider or cashier confirmed that this amount was collected in person? If not, go back and leave the order marked as unpaid.</p>
+        </>
+      )}
       <div className="staff-buttons">
         <button type="button" className="btn btn--outline" onClick={onCancel}>Go Back</button>
         <button type="button" className="btn btn--primary" onClick={onConfirm}>{decisions[action]}</button>
@@ -153,7 +159,47 @@ function StaffConfirmation({ decision, onCancel, onConfirm }) {
   );
 }
 
-function CateringCard({ order, active, busy, act }) {
+function CustomerQuoteLink({ getLink, busy }) {
+  const [url, setUrl] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  async function showLink() {
+    setLoading(true);
+    setError("");
+    try {
+      const result = await getLink();
+      setUrl(result.quoteUrl);
+    } catch (failure) {
+      setError(failure.message || "Couldn’t open this quote link.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return url ? (
+    <div className="staff-editor">
+      <label className="form-group">
+        <span className="form-label">Private customer quote link</span>
+        <input className="form-control" value={url} readOnly onFocus={(event) => event.currentTarget.select()} />
+      </label>
+      <p className="order-muted">Share only with the intended recipient. For a protected Preview, they also need access to the demo deployment.</p>
+      <div className="staff-buttons">
+        <CopyOrderValue value={url} label="Copy Quote Link" />
+        <a className="btn btn--outline" href={url} target="_blank" rel="noopener noreferrer">Open Customer Quote</a>
+      </div>
+    </div>
+  ) : (
+    <>
+      <button type="button" className="btn btn--outline order-self-start" onClick={showLink} disabled={busy || loading}>
+        {loading ? "Opening Quote Link…" : "Show Customer Quote Link"}
+      </button>
+      {error && <OrderNotice tone="error" role="alert">{error}</OrderNotice>}
+    </>
+  );
+}
+
+function CateringCard({ order, active, busy, act, getQuoteLink }) {
   const details = order.order_details;
   const run = (action, data) => act("catering", order.reference, action, data);
   return (
@@ -178,6 +224,7 @@ function CateringCard({ order, active, busy, act }) {
             </ul>
             <p>Verified payments: {money(Number(order.paid_kobo))}</p>
             <p>Balance: {money(Math.max(0, order.quote.totalKobo - Number(order.paid_kobo)))}</p>
+            <CustomerQuoteLink getLink={() => getQuoteLink(order.reference)} busy={busy} />
           </div>
         )}
         {order.rejection_reason && <p><strong>Reason:</strong> {order.rejection_reason}</p>}
@@ -275,6 +322,13 @@ function Staff() {
         ? "Saved. One or more emails still need to be sent."
         : "Saved.");
       await load(key, applied, review);
+    });
+  }
+
+  function getQuoteLink(reference) {
+    return orderApi("staff", {
+      headers: headers(key, data.reviewedOrder === reference ? review : null),
+      data: { kind: "catering", reference, action: "quote-link" },
     });
   }
 
@@ -400,7 +454,7 @@ function Staff() {
                 {scheduleDate && <p className="order-muted">Approved on {scheduleDate}: {data.totals.approved_date}</p>}
                 {!data.catering.length && <OrderNotice>No catering requests to show.</OrderNotice>}
                 {data.catering.map((order) => (
-                  <CateringCard key={order.reference} order={order} active={data.reviewedOrder === order.reference} busy={busy} act={act} />
+                  <CateringCard key={order.reference} order={order} active={data.reviewedOrder === order.reference} busy={busy} act={act} getQuoteLink={getQuoteLink} />
                 ))}
               </section>
               {(matches > data.pageSize || currentPage > 1) && (

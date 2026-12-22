@@ -112,6 +112,10 @@ function quoteItems(lines) {
   return { items, totalKobo: items.reduce((total, item) => total + item.amountKobo, 0) };
 }
 
+function customerQuoteUrl(token, site) {
+  return new URL(`/pay#quote=${token}`, site).href;
+}
+
 async function cateringEmails(order, mode, db, env, sendEmail) {
   const { reference, order_details: details } = order;
   const { from, inbox, site, demoRecipients } = cateringConfig(env);
@@ -147,7 +151,7 @@ async function cateringEmails(order, mode, db, env, sendEmail) {
         intro: "Our team has reviewed your request. Open your private link to see the itemized quote and available payment options.",
         details: [...bookingDetails, ["Quote total", emailMoney(order.quote.totalKobo / 100)]],
         notes: ["An approved quote does not reserve the date. Contact Missbees to confirm the next step."],
-        action: { label: "View Your Catering Quote", url: new URL(`/pay#quote=${order.quote_token}`, site) },
+        action: { label: "View Your Catering Quote", url: customerQuoteUrl(order.quote_token, site) },
       } : {
         title: "Update on your catering request",
         intro: "We can’t take on this request. Thank you for considering Missbees.",
@@ -360,7 +364,17 @@ export function createStaffHandler(env = process.env, database, sendEmail = send
       return { saved: true };
     }
     if (input.kind !== "catering") throw new RequestError(400, "Choose an order type.");
-    if (!cateringConfig(env).enabled) throw new RequestError(503, "Catering is not configured.");
+    const config = cateringConfig(env);
+    if (!config.enabled) throw new RequestError(503, "Catering is not configured.");
+
+    if (action === "quote-link") {
+      const { rows: [order] } = await db.query(
+        "SELECT quote_token FROM catering_orders WHERE reference = $1 AND status = 'approved' AND quote_token IS NOT NULL",
+        [reference],
+      );
+      if (!order) throw new RequestError(404, "No approved quote was found for this request.");
+      return { quoteUrl: customerQuoteUrl(order.quote_token, config.site) };
+    }
 
     if (action === "retry-request" || action === "retry-decision") {
       const { rows: [order] } = await db.query("SELECT * FROM catering_orders WHERE reference = $1", [reference]);

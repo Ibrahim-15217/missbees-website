@@ -617,6 +617,8 @@ button.btn {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.6rem;
   margin-top: 0.6rem;
 }
 
@@ -625,6 +627,18 @@ button.btn {
   font-size: 1.35rem;
   font-weight: 700;
   color: var(--color-red);
+}
+
+.card__order.btn--outline {
+  padding: 0.55rem 0.85rem;
+  border: 1px solid #d9c4aa;
+  color: var(--color-ink);
+  font-size: 0.82rem;
+}
+
+.card__order.btn--outline:hover {
+  background: var(--color-cream);
+  border-color: var(--color-gold-dark);
 }
 
 /* ---------- Feature / service cards ---------- */

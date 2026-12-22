@@ -16,4 +16,6 @@ export async function orderApi(path, { data, headers, signal } = {}) {
 }
 
 const naira = new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN" });
+const wholeNaira = new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 0 });
 export const money = (amountKobo) => naira.format(amountKobo / 100);
+export const menuPrice = (amountNaira) => wholeNaira.format(amountNaira);

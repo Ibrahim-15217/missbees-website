@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import Icon from "./icons";
 
 export function OrderNotice({ children, tone = "neutral", role }) {
@@ -20,6 +20,26 @@ export function OrderStep({ id, number, title, description, children, disabled }
   );
 }
 
+export function CopyOrderValue({ value, label }) {
+  const [status, setStatus] = useState("");
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      setStatus("Copied to clipboard.");
+    } catch {
+      setStatus("Couldn’t copy automatically. Select the text and copy it manually.");
+    }
+  }
+
+  return (
+    <div className="order-copy">
+      <button type="button" className="btn btn--outline" onClick={copy}>{label}</button>
+      <span className="order-muted" role="status">{status}</span>
+    </div>
+  );
+}
+
 export function OrderReceipt({ title, reference, children }) {
   const heading = useRef(null);
 
@@ -35,6 +55,7 @@ export function OrderReceipt({ title, reference, children }) {
       <div className="order-receipt__reference">
         <span>Reference number</span>
         <strong className="order-reference">{reference}</strong>
+        <CopyOrderValue value={reference} label="Copy Reference" />
       </div>
       {children}
     </div>

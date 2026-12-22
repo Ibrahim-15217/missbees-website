@@ -1,6 +1,7 @@
-function FoodCard({ item }) {
-  const formatPrice = (price) => `N${price.toLocaleString("en-NG")}`;
+import { Link } from "react-router-dom";
+import { menuPrice } from "../order-api";
 
+function FoodCard({ item, orderable = false }) {
   return (
     <article className="card">
       <div className="card__media">
@@ -12,7 +13,12 @@ function FoodCard({ item }) {
         <h3 className="card__title">{item.name}</h3>
         <p className="card__desc">{item.description}</p>
         <div className="card__meta">
-          <span className="card__price">{formatPrice(item.price)}</span>
+          <span className="card__price">{menuPrice(item.price)}</span>
+          {orderable && (
+            <Link to="/delivery" state={{ dishId: item.id }} className="btn btn--outline card__order" aria-label={`Order ${item.name}`}>
+              Order This Dish
+            </Link>
+          )}
         </div>
       </div>
     </article>

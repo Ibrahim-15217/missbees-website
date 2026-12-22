@@ -52,7 +52,7 @@ function Menu() {
             <div className="grid grid--3">
               {items.map((item, i) => (
                 <Reveal key={item.id} delay={(i % 3) * 80}>
-                  <FoodCard item={item} />
+                  <FoodCard item={item} orderable />
                 </Reveal>
               ))}
             </div>
