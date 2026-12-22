@@ -8,6 +8,11 @@ function cateringConfig(env) {
   const demo = env.CATERING_MODE === "demo" && env.VERCEL_ENV !== "production";
   const from = env.CATERING_FROM_EMAIL || env.DELIVERY_FROM_EMAIL;
   const inbox = env.CATERING_STAFF_EMAIL || env.DELIVERY_STAFF_EMAIL;
+  const senderAddress = env.CATERING_FROM_EMAIL?.match(/<([^<>]+)>\s*$/)?.[1] || env.CATERING_FROM_EMAIL || "";
+  const senderDomain = senderAddress.trim().toLowerCase().split("@")[1];
+  const demoRecipients = demo && senderDomain && !/(^|\.)resend\.dev$/.test(senderDomain)
+    ? (env.CATERING_DEMO_RECIPIENTS || "").split(",").map((email) => email.trim()).filter(Boolean)
+    : [];
   const site = URL.canParse(env.ORDER_SITE_URL) ? new URL(env.ORDER_SITE_URL) : null;
   const validSite = site?.protocol === "https:" ||
     (demo && site?.protocol === "http:" && ["localhost", "127.0.0.1"].includes(site.hostname));
@@ -15,7 +20,7 @@ function cateringConfig(env) {
     (demo || env.CATERING_MODE === "live") && env.DATABASE_URL && from && inbox &&
     env.RESEND_API_KEY && validSite && env.STAFF_ACCESS_KEY?.length >= 24
   );
-  return { demo, enabled, from, inbox, site };
+  return { demo, enabled, from, inbox, site, demoRecipients };
 }
 
 function matchSecret(left, right) {
@@ -108,8 +113,9 @@ function quoteItems(lines) {
 
 async function cateringEmails(order, mode, db, env, sendEmail) {
   const { reference, order_details: details } = order;
-  const { from, inbox, site } = cateringConfig(env);
-  const customerEmail = details.demo ? inbox : details.email;
+  const { from, inbox, site, demoRecipients } = cateringConfig(env);
+  const allowedAddress = demoRecipients.find((email) => email.toLowerCase() === details.email.toLowerCase());
+  const customerEmail = details.demo ? allowedAddress || inbox : details.email;
   const prefix = details.demo ? "[TEST] " : "";
   const event = `${details.eventType} · ${details.eventDate} at ${details.eventTime} WAT · ${details.venue}, ${details.city}, ${details.state}`;
   const customer = `Request ${reference}\n${event}`;

@@ -65,7 +65,7 @@ Vite serves the API locally, and `api/delivery.js` serves it on Vercel. Set the 
 ## Catering and Staff Dashboard
 
 1. Apply `server/catering-schema.sql` after `server/delivery-schema.sql` to the same PostgreSQL database. It adds the catering records and the delivery dispatch and collection fields.
-2. Set `CATERING_MODE=demo` in staging and `ORDER_SITE_URL` to that environment's base URL. Set `STAFF_ACCESS_KEY` to a randomly generated secret of at least 24 characters; use a different secret for each environment. Set `CATERING_FROM_EMAIL` and `CATERING_STAFF_EMAIL` for Resend, or reuse the delivery sender and inbox. Demo routes customer emails to the staff test inbox as well.
+2. Set `CATERING_MODE=demo` in staging and `ORDER_SITE_URL` to that environment's base URL. Set `STAFF_ACCESS_KEY` to a randomly generated secret of at least 24 characters; use a different secret for each environment. Set `CATERING_FROM_EMAIL` and `CATERING_STAFF_EMAIL` for Resend, or reuse the delivery sender and inbox. Demo routes customer emails to the staff test inbox by default.
 3. Test a standard and a custom request at `/catering`. At `/staff`, sign in with the access key, find requests by reference, phone, status or event date, approve and email an itemized quote or decline, and record delivery dispatch, arrival, and collection. Staff email review links open the corresponding request after sign-in, expire after seven days, and cannot approve or decline a request twice.
 4. Verify that the approved quote link opens `/pay` and shows the total, minimum deposit, and outstanding balance. Payment collection is disabled until the client supplies a provider and the provider's checkout, webhook verification, and confirmation emails are integrated. Keep catering in staging until those features and the deposit balance deadline are agreed and tested.
 
@@ -77,6 +77,8 @@ Keep the staff key and Resend credentials server-side. Rate-limit public order s
 2. Place a pay-in-person order, then find it by reference in the Delivery staff view. Mark it dispatched, delivered, and confirm collection for the test order.
 3. Submit standard and custom catering requests. Review their date and location, send one itemized quote, and open the customer's private link to demonstrate a deposit and the remaining balance. No funds are collected in this demo.
 4. Before going live, confirm the trading name, contact details, opening hours, menu and fees, and replace example images, testimonials, and content with owner-approved material. Agree on order acceptance, booking and cancellation rules before enabling live services.
+
+To let a client receive their own **test catering emails**, verify a domain in Resend and set `CATERING_FROM_EMAIL` to an address on that domain. Add the client's address to `CATERING_DEMO_RECIPIENTS` (comma-separated), with both variables scoped to the Preview branch. Use a sending API key that can send from that domain. After redeploying, submit a fresh request using the approved address. Catering messages still carry `[TEST]`; staff notifications stay in the staff inbox, and customer emails for other addresses go there too. The Resend test sender does not enable direct customer delivery. Invite the client to the protected Preview so they can open their quote link without access to your Vercel team.
 
 ## Images
 

@@ -82,7 +82,7 @@ function Catering() {
       <PageHero crumb="Catering" eyebrow="Available Nationwide" title="Plan Your Event" sub="Tell us what you’re planning. We’ll check availability and prepare a quote for your event." compact />
       <section className="section section--cream order-section">
         <div className={`container order-shell${config?.enabled && !receipt ? "" : " order-shell--narrow"}`}>
-          {config?.demo && <OrderNotice><strong>Preview only.</strong> Test requests do not book an event.</OrderNotice>}
+          {config?.demo && <OrderNotice><strong>Preview only.</strong> Test requests do not book an event. Customer emails go to the staging inbox unless the address is approved for this demo.</OrderNotice>}
           {!config && <OrderNotice role="status">Checking catering availability…</OrderNotice>}
           {config && !config.enabled && (
             <div className="order-card order-empty">
