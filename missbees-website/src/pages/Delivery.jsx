@@ -15,6 +15,15 @@ const fields = [
   { name: "address", label: "Street address", autoComplete: "street-address", minLength: 5, maxLength: 250 },
 ];
 const basketKey = "missbees-delivery-basket";
+const requestKey = "missbees-delivery-request";
+
+function loadRequestId() {
+  try {
+    return sessionStorage.getItem(requestKey);
+  } catch {
+    return null;
+  }
+}
 
 function loadBasket() {
   try {
@@ -41,10 +50,13 @@ function Delivery() {
     return basket;
   });
   const [areaId, setAreaId] = useState("");
+  const [requestId, setRequestId] = useState(loadRequestId);
+  const [recovering, setRecovering] = useState(Boolean(requestId));
   const [receipt, setReceipt] = useState(null);
   const [sending, setSending] = useState(false);
   const [pending, setPending] = useState(null);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const sendingRef = useRef(false);
 
   useEffect(() => {
@@ -93,7 +105,9 @@ function Delivery() {
     sendingRef.current = true;
     setSending(true);
     setError("");
-    setPending(order);
+    setNotice("");
+    const checking = order.action === "recover";
+    if (!checking) setPending(order);
 
     try {
       const response = await fetch("/api/delivery", {
@@ -104,14 +118,25 @@ function Delivery() {
       });
       const result = await response.json();
       if (!response.ok) {
-        if (response.status >= 400 && response.status < 500) setPending(null);
+        if (response.status >= 400 && response.status < 500) {
+          setPending(null);
+          if (result.code === "ORDER_ALREADY_SAVED") setRecovering(true);
+        }
         setError(result.error || "Could not send the order. Please try again.");
         return;
       }
+      if (result.found === false) {
+        setRecovering(false);
+        setNotice("No saved order was found. Re-enter your delivery details to try again safely.");
+        return;
+      }
       setReceipt(result);
-      if (result.notified) setPending(null);
+      setRecovering(false);
+      setPending(null);
     } catch {
-      setError("We couldn’t check whether the request reached Missbees. Use Retry to send it again without creating a second order.");
+      setError(checking
+        ? "We couldn’t check your previous order. Please try again."
+        : "We couldn’t check whether the request reached Missbees. Use Retry to send it again without creating a second order.");
     } finally {
       sendingRef.current = false;
       setSending(false);
@@ -120,18 +145,42 @@ function Delivery() {
 
   function submit(event) {
     event.preventDefault();
-    if (pending || receipt || !config?.canOrder) return;
+    if (sendingRef.current || pending || recovering || receipt || !config?.canOrder) return;
     if (!items.length || !area) {
       setError("Choose at least one dish and a delivery area.");
       return;
     }
+    const id = requestId || crypto.randomUUID();
+    setRequestId(id);
+    try {
+      sessionStorage.setItem(requestKey, id);
+    } catch {
+      // Retry still works on this screen when browser storage is unavailable.
+    }
     sendOrder({
       ...Object.fromEntries(new FormData(event.currentTarget)),
-      requestId: crypto.randomUUID(),
+      requestId: id,
       areaId,
       expectedTotal: total,
       items: items.map(({ id }) => ({ id, quantity: quantities[id] })),
     });
+  }
+
+  function checkOrder() {
+    sendOrder({ action: "recover", requestId });
+  }
+
+  function startNewOrder() {
+    try {
+      sessionStorage.removeItem(requestKey);
+    } catch {
+      // The next submission still gets a new request ID.
+    }
+    setRequestId(null);
+    setReceipt(null);
+    setQuantities({});
+    setAreaId("");
+    setError("");
   }
 
   return (
@@ -145,7 +194,7 @@ function Delivery() {
         compact
       />
       <section className="section section--cream order-section">
-        <div className={`container order-shell${config?.enabled && !receipt ? "" : " order-shell--narrow"}`}>
+        <div className={`container order-shell${config?.enabled && !receipt && !recovering ? "" : " order-shell--narrow"}`}>
           {!config && <OrderNotice role="status">Checking delivery availability…</OrderNotice>}
           {config && !config.enabled && (
             <div className="order-card order-empty">
@@ -159,18 +208,26 @@ function Delivery() {
           {config?.demo && (
             <OrderNotice><strong>Preview only.</strong> Sample areas and fees are for testing. Orders will not be fulfilled.</OrderNotice>
           )}
+          {recovering && (
+            <div className="order-card order-empty">
+              <h2>Check your previous order</h2>
+              <p className="order-muted">Check whether your last request was saved before placing another one.</p>
+              {error && <OrderNotice tone="error" role="alert">{error}</OrderNotice>}
+              <button type="button" className="btn btn--primary" disabled={sending} onClick={checkOrder}>{sending ? "Checking…" : "Check order"}</button>
+            </div>
+          )}
           {receipt && (
             <OrderReceipt title={receipt.demo ? "Test order saved" : "Delivery request received"} reference={receipt.reference}>
               <p>{receipt.demo ? "This is a test order and won’t be fulfilled." : "The kitchen still needs to review your request. Keep this reference if you need to follow up."}</p>
-              {items.length > 0 && <ul className="order-lines order-lines--light">
-                {items.map((item) => <li key={item.id}><span>{quantities[item.id]} × {item.name}</span><strong>{menuPrice(item.price * quantities[item.id])}</strong></li>)}
-              </ul>}
-              {area && <p>Delivery fee: {menuPrice(area.fee)}</p>}
+              <ul className="order-lines order-lines--light">
+                {receipt.items.map((item) => <li key={item.id}><span>{item.quantity} × {item.name}</span><strong>{menuPrice(item.unitPrice * item.quantity)}</strong></li>)}
+              </ul>
+              <p>Delivery fee: {menuPrice(receipt.deliveryFee)}</p>
               <p>Amount due in person at delivery: <strong>{menuPrice(receipt.total)}</strong></p>
               {!receipt.notified && <OrderNotice>Staff notification is pending. Use Retry below to send it again.</OrderNotice>}
             </OrderReceipt>
           )}
-          {config?.enabled && !receipt && (
+          {config?.enabled && !receipt && !recovering && (
             <form className="order-layout" onSubmit={submit} aria-busy={sending}>
               <div className="order-mobile-basket">
                 <p aria-live="polite"><strong>{portions} {portions === 1 ? "portion" : "portions"}</strong><span>{menuPrice(subtotal)}</span></p>
@@ -235,6 +292,7 @@ function Delivery() {
                   <div className="order-totals__total"><dt>Total due in person</dt><dd>{area ? menuPrice(total) : "—"}</dd></div>
                 </dl>
                 <p className="order-panel__muted">Pay when your order is delivered.</p>
+                {notice && <OrderNotice role="status">{notice}</OrderNotice>}
                 {error && <OrderNotice tone="error" role="alert">{error}</OrderNotice>}
                 <div className="order-panel__action">
                   {pending ? (
@@ -248,7 +306,8 @@ function Delivery() {
             </form>
           )}
           {receipt && error && <OrderNotice tone="error" role="alert">{error}</OrderNotice>}
-          {receipt && pending && <button type="button" className="btn btn--primary order-self-start" disabled={sending} onClick={() => sendOrder(pending)}>{sending ? "Sending…" : "Retry notification"}</button>}
+          {receipt && !receipt.notified && <button type="button" className="btn btn--primary order-self-start" disabled={sending} onClick={checkOrder}>{sending ? "Sending…" : "Retry notification"}</button>}
+          {receipt && <button type="button" className="btn btn--outline order-self-start" disabled={sending} onClick={startNewOrder}>Start new order</button>}
         </div>
       </section>
     </>

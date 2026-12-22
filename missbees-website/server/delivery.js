@@ -33,6 +33,25 @@ function deliveryConfig(env) {
   };
 }
 
+function customerDetails(input) {
+  return {
+    customerName: text(input, "customerName", "name", 2, 100),
+    phone: phoneNumber(input),
+    address: text(input, "address", "delivery address", 5, 250),
+    notes: text(input, "notes", "delivery instructions", 0, 300),
+  };
+}
+
+function matchesOrder(input, order) {
+  return input.areaId === order.area.id
+    && input.expectedTotal === order.total
+    && Object.entries(customerDetails(input)).every(([field, value]) => value === order[field])
+    && Array.isArray(input.items)
+    && input.items.length === order.items.length
+    && order.items.every(({ id, quantity }) =>
+      input.items.some((item) => item?.id === id && item.quantity === quantity));
+}
+
 function priceOrder(input, config) {
   const area = config.areas.find(({ id }) => id === input.areaId);
   if (!area) throw new RequestError(400, "Choose an available Maiduguri delivery area.");
@@ -55,10 +74,7 @@ function priceOrder(input, config) {
     throw new RequestError(409, "The order price changed. Reload the page to see current prices.");
   }
   return {
-    customerName: text(input, "customerName", "name", 2, 100),
-    phone: phoneNumber(input),
-    address: text(input, "address", "delivery address", 5, 250),
-    notes: text(input, "notes", "delivery instructions", 0, 300),
+    ...customerDetails(input),
     items,
     area,
     subtotal,
@@ -118,17 +134,27 @@ export function createDeliveryHandler(env = process.env, database, sendEmail = n
       const lookup = `SELECT reference, order_details, staff_notified_at
                       FROM delivery_orders WHERE request_id = $1`;
       let { rows: [saved] } = await db.query(lookup, [input.requestId]);
-      if (!saved) {
-        const order = priceOrder(input, config);
-        const { rows } = await db.query(
-          `INSERT INTO delivery_orders (reference, request_id, order_details)
-           VALUES ($1, $2, $3)
-           ON CONFLICT (request_id) DO NOTHING
-           RETURNING reference, order_details, staff_notified_at`,
-          [randomUUID(), input.requestId, JSON.stringify(order)],
-        );
-        [saved] = rows;
-        if (!saved) ({ rows: [saved] } = await db.query(lookup, [input.requestId]));
+      if (input.action === "recover") {
+        if (!saved) return json(200, { found: false });
+      } else {
+        if (!saved) {
+          const order = priceOrder(input, config);
+          const { rows } = await db.query(
+            `INSERT INTO delivery_orders (reference, request_id, order_details)
+             VALUES ($1, $2, $3)
+             ON CONFLICT (request_id) DO NOTHING
+             RETURNING reference, order_details, staff_notified_at`,
+            [randomUUID(), input.requestId, JSON.stringify(order)],
+          );
+          [saved] = rows;
+          if (!saved) ({ rows: [saved] } = await db.query(lookup, [input.requestId]));
+        }
+        if (!matchesOrder(input, saved.order_details)) {
+          return json(409, {
+            code: "ORDER_ALREADY_SAVED",
+            error: "This checkout already has a saved order. Check the previous order before placing another.",
+          });
+        }
       }
 
       let notified = Boolean(saved.staff_notified_at);
@@ -149,6 +175,8 @@ export function createDeliveryHandler(env = process.env, database, sendEmail = n
         total: saved.order_details.total,
         demo: saved.order_details.demo,
         notified,
+        items: saved.order_details.items,
+        deliveryFee: saved.order_details.area.fee,
       });
     } catch (error) {
       if (error instanceof RequestError) return json(error.status, { error: error.message });
