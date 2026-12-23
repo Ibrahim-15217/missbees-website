@@ -228,7 +228,7 @@ function CateringCard({ order, active, busy, act, getQuoteLink }) {
           <div><dt>Reference</dt><dd className="order-reference">{order.reference}</dd></div>
           <div><dt>Request received</dt><dd>{dateTime.format(new Date(order.created_at))} WAT</dd></div>
         </dl>
-        {Object.entries(details.selections).map(([group, items]) => items.length > 0 && <p key={group}><strong className="staff-field-name">{group}:</strong> {items.join(", ")}</p>)}
+        {Object.entries(details.selections ?? {}).map(([group, items]) => items.length > 0 && <p key={group}><strong className="staff-field-name">{group}:</strong> {items.join(", ")}</p>)}
         {details.notes && <p><strong>Customer notes:</strong> {details.notes}</p>}
         {order.status === "pending" && <QuoteEditor order={order} busy={busy} act={run} />}
         {order.quote && (
