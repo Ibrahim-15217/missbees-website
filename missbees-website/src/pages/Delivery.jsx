@@ -16,10 +16,20 @@ const fields = [
 ];
 const basketKey = "missbees-delivery-basket";
 const requestKey = "missbees-delivery-request";
+const receiptKey = "missbees-delivery-last-receipt";
 
 function loadRequestId() {
   try {
     return sessionStorage.getItem(requestKey);
+  } catch {
+    return null;
+  }
+}
+
+function loadLastReceipt() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(receiptKey));
+    return saved?.requestId && saved.receipt?.reference ? saved : null;
   } catch {
     return null;
   }
@@ -52,11 +62,13 @@ function Delivery() {
   const [requestId, setRequestId] = useState(loadRequestId);
   const [recovering, setRecovering] = useState(Boolean(requestId));
   const [receipt, setReceipt] = useState(null);
+  const [lastReceipt, setLastReceipt] = useState(loadLastReceipt);
   const [sending, setSending] = useState(false);
   const [pending, setPending] = useState(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const sendingRef = useRef(false);
+  const pickedDuringRecovery = useRef(recovering ? selectedDish?.id : null);
 
   useEffect(() => {
     if (selectedDish) {
@@ -79,9 +91,9 @@ function Delivery() {
   }, []);
 
   useEffect(() => {
+    if (receipt) return;
     try {
-      if (receipt) sessionStorage.removeItem(basketKey);
-      else sessionStorage.setItem(basketKey, JSON.stringify({ quantities, expiresAt: Date.now() + 2 * 60 * 60 * 1000 }));
+      sessionStorage.setItem(basketKey, JSON.stringify({ quantities, expiresAt: Date.now() + 2 * 60 * 60 * 1000 }));
     } catch {
       // Checkout works without browser storage.
     }
@@ -125,9 +137,30 @@ function Delivery() {
         return;
       }
       if (result.found === false) {
+        pickedDuringRecovery.current = null;
         setRecovering(false);
         setNotice("No saved order was found. Re-enter your delivery details to try again safely.");
         return;
+      }
+      const savedReceipt = { requestId: order.requestId, receipt: result };
+      setLastReceipt(savedReceipt);
+      try {
+        const storedRequest = sessionStorage.getItem(requestKey);
+        if (storedRequest === order.requestId) {
+          sessionStorage.setItem(receiptKey, JSON.stringify(savedReceipt));
+          sessionStorage.removeItem(requestKey);
+          sessionStorage.removeItem(basketKey);
+        } else if (receipt && !storedRequest && loadLastReceipt()?.requestId === order.requestId) {
+          sessionStorage.setItem(receiptKey, JSON.stringify(savedReceipt));
+        }
+      } catch {
+        // The receipt remains available on this screen when storage is unavailable.
+      }
+      if (!receipt) {
+        const nextDish = pickedDuringRecovery.current;
+        setQuantities(nextDish ? { [nextDish]: 1 } : {});
+        pickedDuringRecovery.current = null;
+        setRequestId(null);
       }
       setReceipt(result);
       setRecovering(false);
@@ -166,18 +199,11 @@ function Delivery() {
   }
 
   function checkOrder() {
-    sendOrder({ action: "recover", requestId });
+    sendOrder({ action: "recover", requestId: receipt ? lastReceipt.requestId : requestId });
   }
 
   function startNewOrder() {
-    try {
-      sessionStorage.removeItem(requestKey);
-    } catch {
-      // The next submission still gets a new request ID.
-    }
-    setRequestId(null);
     setReceipt(null);
-    setQuantities({});
     setError("");
   }
 
@@ -216,7 +242,7 @@ function Delivery() {
           )}
           {receipt && (
             <OrderReceipt title={receipt.demo ? "Test order saved" : "Delivery request received"} reference={receipt.reference}>
-              <p>{receipt.demo ? "This is a test order and won’t be fulfilled." : "The kitchen still needs to review your request. Keep this reference if you need to follow up."}</p>
+              <p>{receipt.demo ? "This is a test order and won’t be fulfilled." : "Your request is awaiting review. Staff will contact you to confirm availability, your address, and a delivery estimate. Keep this reference for follow-up."}</p>
               <ul className="order-lines order-lines--light">
                 {receipt.items.map((item) => <li key={item.id}><span>{item.quantity} × {item.name}</span><strong>{menuPrice(item.unitPrice * item.quantity)}</strong></li>)}
               </ul>
@@ -228,7 +254,7 @@ function Delivery() {
           {config?.enabled && !receipt && !recovering && (
             <form className="order-layout" onSubmit={submit} aria-busy={sending}>
               <div className="order-mobile-basket">
-                <p aria-live="polite"><strong>{portions} {portions === 1 ? "portion" : "portions"}</strong><span>{menuPrice(subtotal)}</span></p>
+                <p aria-live="polite"><strong>{portions} {portions === 1 ? "portion" : "portions"}</strong><span>{portions && area ? `${menuPrice(total)} incl. delivery` : menuPrice(0)}</span></p>
                 <a href="#delivery-details">Delivery details <span aria-hidden="true">↓</span></a>
               </div>
               <div className="order-stack">
@@ -298,7 +324,10 @@ function Delivery() {
           )}
           {receipt && error && <OrderNotice tone="error" role="alert">{error}</OrderNotice>}
           {receipt && !receipt.notified && <button type="button" className="btn btn--primary order-self-start" disabled={sending} onClick={checkOrder}>{sending ? "Sending…" : "Retry notification"}</button>}
-          {receipt && <button type="button" className="btn btn--outline order-self-start" disabled={sending} onClick={startNewOrder}>Start new order</button>}
+          {receipt && <button type="button" className="btn btn--outline order-self-start" disabled={sending} onClick={startNewOrder}>{items.length ? "Back to basket" : "Start new order"}</button>}
+          {!receipt && !recovering && !pending && lastReceipt && (
+            <button type="button" className="btn btn--outline order-self-start" onClick={() => setReceipt(lastReceipt.receipt)}>View last receipt</button>
+          )}
         </div>
       </section>
     </>

@@ -228,6 +228,7 @@ export function createCateringHandler(env = process.env, database, sendEmail = s
         eventTime: order.order_details.eventTime,
         quote: order.quote,
         paidKobo: Number(order.paid),
+        demo: order.order_details.demo === true,
         paymentsAvailable: order.order_details.demo === true && monnifyEnabled(env),
       };
     }
@@ -262,10 +263,14 @@ const cateringColumns = `c.reference, c.created_at, c.order_details, c.status, c
   FROM catering_payments WHERE order_reference = c.reference), '[]'::jsonb) AS payment_history`;
 const pageSize = 20;
 const cateringStatuses = ["", "pending", "approved", "rejected"];
-const deliveryStatuses = ["", "received", "dispatched", "unpaid", "collected"];
+const deliveryStatuses = ["", "active", "received", "accepted", "dispatched", "unpaid", "collected", "declined", "cancelled"];
+const activeDeliveryStatuses = ["received", "accepted", "dispatched"];
 const deliveryTransitions = {
-  dispatch: ["received", "dispatched"],
-  deliver: ["dispatched", "delivered"],
+  accept: [["received"], "accepted"],
+  decline: [["received"], "declined"],
+  dispatch: [["accepted"], "dispatched"],
+  deliver: [["dispatched"], "delivered"],
+  cancel: [["accepted", "dispatched"], "cancelled"],
 };
 
 async function staffOrders(db, params, reviewedOrder) {
@@ -299,25 +304,27 @@ async function staffOrders(db, params, reviewedOrder) {
     ),
     db.query(
       `SELECT reference, created_at, order_details, delivery_status, paid_at, staff_notified_at,
+              accepted_at, delivery_status_changed_at, delivery_status_reason,
               COUNT(*) OVER() AS result_count
        FROM delivery_orders
        WHERE ($1 = '' OR delivery_status = $1
-              OR ($1 = 'unpaid' AND delivery_status = 'delivered' AND paid_at IS NULL)
-              OR ($1 = 'collected' AND paid_at IS NOT NULL))
+               OR ($1 = 'active' AND delivery_status = ANY($6::text[]))
+               OR ($1 = 'unpaid' AND delivery_status = 'delivered' AND paid_at IS NULL)
+               OR ($1 = 'collected' AND paid_at IS NOT NULL))
          AND ($2 = '' OR strpos(reference::text, $2) > 0 OR strpos(lower(order_details->>'customerName'), $2) > 0
               OR ($3 <> '' AND strpos(regexp_replace(order_details->>'phone', '[^0-9]', '', 'g'), $3) > 0))
-       ORDER BY (paid_at IS NULL) DESC, created_at DESC, reference
+       ORDER BY (delivery_status = ANY($6::text[])) DESC, (paid_at IS NULL) DESC, created_at DESC, reference
        LIMIT $4 OFFSET $5`,
-      [deliveryStatus, search, phone, pageSize, (deliveryPage - 1) * pageSize],
+      [deliveryStatus, search, phone, pageSize, (deliveryPage - 1) * pageSize, activeDeliveryStatuses],
     ),
     db.query(
       `SELECT
          (SELECT COUNT(*) FROM catering_orders WHERE status = 'pending') AS pending_catering,
-         (SELECT COUNT(*) FROM delivery_orders WHERE delivery_status <> 'delivered') AS active_delivery,
+         (SELECT COUNT(*) FROM delivery_orders WHERE delivery_status = ANY($3::text[])) AS active_delivery,
          (SELECT COUNT(*) FROM delivery_orders WHERE delivery_status = 'delivered' AND paid_at IS NULL) AS unpaid_delivery,
          (SELECT COUNT(*) FROM catering_orders WHERE status = 'approved' AND
           event_date = COALESCE($1::date, (SELECT event_date FROM catering_orders WHERE reference = $2))) AS approved_date`,
-      [date, reviewedOrder],
+      [date, reviewedOrder, activeDeliveryStatuses],
     ),
   ]);
   return {
@@ -342,8 +349,17 @@ async function deliveryAction(db, input, env) {
   }
   const transition = Object.hasOwn(deliveryTransitions, action) && deliveryTransitions[action];
   if (!transition && action !== "collect") throw new RequestError(400, "Choose a valid delivery action.");
+  const reason = action === "decline" || action === "cancel"
+    ? text(input, "reason", "delivery reason", 2, 250)
+    : null;
   const result = transition
-    ? await db.query("UPDATE delivery_orders SET delivery_status = $3 WHERE reference = $1 AND delivery_status = $2", [reference, ...transition])
+    ? await db.query(
+      `UPDATE delivery_orders
+       SET delivery_status = $3, delivery_status_changed_at = now(), delivery_status_reason = $4,
+           accepted_at = CASE WHEN $3 = 'accepted' THEN now() ELSE accepted_at END
+       WHERE reference = $1 AND delivery_status = ANY($2::text[]) AND paid_at IS NULL`,
+      [reference, ...transition, reason],
+    )
     : await db.query("UPDATE delivery_orders SET paid_at = now() WHERE reference = $1 AND delivery_status = 'delivered' AND paid_at IS NULL", [reference]);
   if (!result.rowCount) throw new RequestError(409, "The order has changed. Refresh the dashboard.");
 }

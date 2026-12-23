@@ -8,7 +8,8 @@ import { quoteItemDescriptionLimit } from "../data/catering";
 import { money, orderApi } from "../order-api";
 
 const deliveryActions = {
-  received: ["dispatch", "Mark dispatched"],
+  received: ["accept", "Accept delivery"],
+  accepted: ["dispatch", "Mark dispatched"],
   dispatched: ["deliver", "Mark delivered"],
   delivered: ["collect", "Record payment collected"],
 };
@@ -18,6 +19,9 @@ const statuses = {
   approved: ["Approved", "success"],
   rejected: ["Declined", "neutral"],
   received: ["New order", "gold"],
+  accepted: ["Accepted", "success"],
+  declined: ["Declined", "neutral"],
+  cancelled: ["Cancelled", "neutral"],
   dispatched: ["Dispatched", "gold"],
   delivered: ["Delivered", "success"],
   collected: ["Payment collected", "success"],
@@ -30,7 +34,14 @@ const initialFilters = { search: "", date: "", cateringStatus: "", deliveryStatu
 const dateTime = new Intl.DateTimeFormat("en-NG", {
   dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Lagos",
 });
-const decisions = { approve: "Send Quote", reject: "Decline Request", collect: "Record Payment" };
+const decisions = {
+  approve: ["Review the quote", "Send Quote"],
+  reject: ["Decline this request?", "Decline Request"],
+  collect: ["Record payment for this order", "Record Payment"],
+  accept: ["Accept this delivery?", "Accept Delivery"],
+  decline: ["Decline this delivery?", "Decline Delivery"],
+  cancel: ["Cancel this delivery?", "Cancel Delivery"],
+};
 
 function newLine() {
   return { id: crypto.randomUUID(), label: "", amount: "" };
@@ -139,6 +150,9 @@ function StaffOrderSummary({ title, description, status, paymentStatus, demo }) 
 function StaffConfirmation({ decision, onCancel, onConfirm }) {
   const ref = useRef(null);
   const { order, action, values } = decision;
+  const [reason, setReason] = useState("");
+  const [title, confirmLabel] = decisions[action];
+  const closingDelivery = action === "decline" || action === "cancel";
   const details = order.order_details;
   const quoteTotal = (values?.items || []).reduce((sum, item) => sum + item.amountKobo, 0);
 
@@ -153,7 +167,7 @@ function StaffConfirmation({ decision, onCancel, onConfirm }) {
       event.preventDefault();
       onCancel();
     }}>
-      <h2 id="staff-confirmation-title">{action === "approve" ? "Review the quote" : action === "reject" ? "Decline this request?" : "Record payment for this order"}</h2>
+      <h2 id="staff-confirmation-title">{title}</h2>
       <p><strong>Customer:</strong> {details.customerName}{details.eventDate ? ` · Event on ${details.eventDate} at ${details.eventTime} WAT` : ""}</p>
       {action === "approve" && (
         <>
@@ -164,6 +178,7 @@ function StaffConfirmation({ decision, onCancel, onConfirm }) {
         </>
       )}
       {action === "reject" && <p>The customer will be notified by email.{values?.reason ? ` Reason: ${values.reason}` : ""}</p>}
+      {action === "accept" && <p>Confirm availability, the address, and a delivery estimate with the customer before preparing the order.</p>}
       {action === "collect" && (
         <>
           <p className="order-reference"><strong>Order reference:</strong> {order.reference}</p>
@@ -171,10 +186,22 @@ function StaffConfirmation({ decision, onCancel, onConfirm }) {
           <p>Has the rider or cashier confirmed that this amount was collected in person? If not, go back and leave the order marked as unpaid.</p>
         </>
       )}
-      <div className="staff-buttons">
-        <button type="button" className="btn btn--outline" onClick={onCancel}>Go Back</button>
-        <button type="button" className="btn btn--primary" onClick={onConfirm}>{decisions[action]}</button>
-      </div>
+      <form className="order-stack" onSubmit={(event) => {
+        event.preventDefault();
+        onConfirm(closingDelivery ? { reason: reason.trim() } : values);
+      }}>
+        {closingDelivery && (
+          <label className="form-group">
+            <span className="form-label">Reason</span>
+            <textarea className="form-control" required minLength="2" maxLength="250" rows="2" value={reason} onChange={(event) => setReason(event.target.value)} />
+            <span className="order-muted">Record the reason and contact the customer to let them know.</span>
+          </label>
+        )}
+        <div className="staff-buttons">
+          <button type="button" className="btn btn--outline" onClick={onCancel}>Go Back</button>
+          <button type="submit" className="btn btn--primary" disabled={closingDelivery && reason.trim().length < 2}>{confirmLabel}</button>
+        </div>
+      </form>
     </dialog>
   );
 }
@@ -279,7 +306,10 @@ function CateringCard({ order, active, busy, act, getQuoteLink }) {
 
 function DeliveryCard({ order, busy, act }) {
   const details = order.order_details;
-  const [action, label] = deliveryActions[order.delivery_status];
+  const status = order.delivery_status;
+  const [action, label] = deliveryActions[status] ?? [];
+  const closed = status === "declined" || status === "cancelled";
+  const canCancel = status === "accepted" || status === "dispatched";
   return (
     <details className="order-card staff-order">
       <StaffOrderSummary title={details.customerName} description={details.area.name} status={order.paid_at ? "collected" : order.delivery_status} demo={details.demo} />
@@ -288,15 +318,21 @@ function DeliveryCard({ order, busy, act }) {
           <div><dt>Reference</dt><dd className="order-reference">{order.reference}</dd></div>
           <div><dt>Address and phone</dt><dd>{details.address} · <a href={`tel:${details.phone}`}>{details.phone}</a></dd></div>
           <div><dt>Order received</dt><dd>{dateTime.format(new Date(order.created_at))} WAT</dd></div>
+          {order.accepted_at && <div><dt>Accepted</dt><dd>{dateTime.format(new Date(order.accepted_at))} WAT</dd></div>}
+          {closed && <div><dt>{statuses[status][0]}</dt><dd>{dateTime.format(new Date(order.delivery_status_changed_at))} WAT · {order.delivery_status_reason}</dd></div>}
         </dl>
         {details.notes && <p><strong>Instructions:</strong> {details.notes}</p>}
         <ul className="order-lines order-lines--light">
           {details.items.map((item) => <li key={item.id}>{item.quantity} × {item.name}</li>)}
         </ul>
-        <p><strong>{order.paid_at ? "Collected" : "Collect in person"}:</strong> {money(details.total * 100)}</p>
+        {closed
+          ? <p>No payment due.</p>
+          : <p><strong>{order.paid_at ? "Collected" : "Collect in person"}:</strong> {money(details.total * 100)}</p>}
         <div className="staff-buttons">
-          {!order.paid_at && <button className="btn btn--primary" type="button" disabled={busy} onClick={() => act("delivery", order.reference, action)}>{label}</button>}
-          {!order.staff_notified_at && <button className="btn btn--outline" type="button" disabled={busy} onClick={() => act("delivery", order.reference, "retry-email")}>Retry Staff Email</button>}
+          {action && !order.paid_at && <button className="btn btn--primary" type="button" disabled={busy} onClick={() => act("delivery", order.reference, action)}>{label}</button>}
+          {status === "received" && <button className="btn btn--outline" type="button" disabled={busy} onClick={() => act("delivery", order.reference, "decline")}>Decline delivery</button>}
+          {canCancel && <button className="btn btn--outline" type="button" disabled={busy} onClick={() => act("delivery", order.reference, "cancel")}>Cancel delivery</button>}
+          {!closed && !order.staff_notified_at && <button className="btn btn--outline" type="button" disabled={busy} onClick={() => act("delivery", order.reference, "retry-email")}>Retry Staff Email</button>}
         </div>
       </div>
     </details>
@@ -470,10 +506,14 @@ function Staff() {
                   ) : (
                     <select id="staff-order-status" className="form-control" value={filters.deliveryStatus} onChange={(event) => updateFilter("deliveryStatus", event.target.value)}>
                       <option value="">All delivery statuses</option>
-                      <option value="received">New orders</option>
+                      <option value="active">Active deliveries</option>
+                      <option value="received">Awaiting acceptance</option>
+                      <option value="accepted">Accepted</option>
                       <option value="dispatched">Dispatched</option>
                       <option value="unpaid">Delivered, unpaid</option>
                       <option value="collected">Payment collected</option>
+                      <option value="declined">Declined</option>
+                      <option value="cancelled">Cancelled</option>
                     </select>
                   )}
                 </div>
@@ -502,9 +542,9 @@ function Staff() {
                   <button className="btn btn--outline" type="button" disabled={busy || currentPage * data.pageSize >= matches} onClick={() => changePage(currentPage + 1)}>Next Page</button>
                 </div>
               )}
-              {decision && <StaffConfirmation decision={decision} onCancel={() => setDecision(null)} onConfirm={() => {
+              {decision && <StaffConfirmation decision={decision} onCancel={() => setDecision(null)} onConfirm={(values) => {
                 setDecision(null);
-                performAction(decision.kind, decision.order.reference, decision.action, decision.values);
+                performAction(decision.kind, decision.order.reference, decision.action, values);
               }} />}
               <section id="staff-delivery" className="staff-workspace" hidden={view !== "delivery"} aria-busy={busy}>
                 <div className="order-card order-card--padded">

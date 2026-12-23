@@ -132,6 +132,7 @@ function CateringQuote() {
           {order && (
             <div className="order-layout">
               <div className="order-stack">
+                {order.demo && <OrderNotice><strong>Sandbox only.</strong> {order.paidKobo > 0 ? "Test payment recorded." : "No real funds will be collected."} No event reserved.</OrderNotice>}
                 <section className="order-card order-card--padded order-stack" aria-labelledby="quote-details">
                   <div className="order-card__heading">
                     <div><p className="order-kicker">Catering · Approved estimate</p><h2 id="quote-details">Quote breakdown</h2></div>
@@ -170,8 +171,7 @@ function CateringQuote() {
                       )}
                        {order.paymentsAvailable ? (
                          <>
-                           <OrderNotice><strong>Sandbox only.</strong> Use Monnify’s test payment options. No real funds will be collected and this does not reserve your event date.</OrderNotice>
-                           <div className="order-panel__action">
+                            <div className="order-panel__action">
                              <button type="button" className="btn btn--gold" disabled={checking || redirecting || (useDeposit && !validAmount)} onClick={startCheckout}>
                                {redirecting ? "Opening Monnify…" : "Continue to Monnify Sandbox"}
                              </button>
@@ -197,8 +197,8 @@ function CateringQuote() {
                   <div><dt>Verified payments</dt><dd>{money(order.paidKobo)}</dd></div>
                   <div className="order-totals__total"><dt>Remaining balance</dt><dd>{money(balance)}</dd></div>
                 </dl>
-                {balance === 0 && <p className="order-panel__muted">Paid in full. Payment confirmed.</p>}
-                {balance > 0 && order.paidKobo >= deposit && <p className="order-panel__muted">Deposit paid. Balance remaining.</p>}
+                {balance === 0 && <p className="order-panel__muted">{order.demo ? "Test payment recorded in full." : "Paid in full. Payment confirmed."}</p>}
+                {balance > 0 && order.paidKobo >= deposit && <p className="order-panel__muted">{order.demo ? "Test deposit recorded. Balance remaining." : "Deposit paid. Balance remaining."}</p>}
               </aside>
             </div>
           )}

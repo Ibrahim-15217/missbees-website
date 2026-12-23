@@ -1,8 +1,13 @@
 -- Apply after delivery-schema.sql. Existing delivery orders start as received.
 ALTER TABLE delivery_orders
-  ADD COLUMN IF NOT EXISTS delivery_status text NOT NULL DEFAULT 'received'
-    CHECK (delivery_status IN ('received', 'dispatched', 'delivered')),
-  ADD COLUMN IF NOT EXISTS paid_at timestamptz;
+  ADD COLUMN IF NOT EXISTS delivery_status text NOT NULL DEFAULT 'received',
+  ADD COLUMN IF NOT EXISTS paid_at timestamptz,
+  ADD COLUMN IF NOT EXISTS accepted_at timestamptz,
+  ADD COLUMN IF NOT EXISTS delivery_status_changed_at timestamptz,
+  ADD COLUMN IF NOT EXISTS delivery_status_reason text,
+  DROP CONSTRAINT IF EXISTS delivery_orders_delivery_status_check,
+  ADD CONSTRAINT delivery_orders_delivery_status_check
+    CHECK (delivery_status IN ('received', 'accepted', 'declined', 'dispatched', 'delivered', 'cancelled'));
 
 CREATE TABLE IF NOT EXISTS catering_orders (
   reference uuid PRIMARY KEY,
