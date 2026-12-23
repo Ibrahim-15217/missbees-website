@@ -31,6 +31,9 @@ CREATE TABLE IF NOT EXISTS catering_payments (
 
 CREATE INDEX IF NOT EXISTS catering_payments_order_reference ON catering_payments (order_reference);
 
+ALTER TABLE catering_payments
+  ADD COLUMN IF NOT EXISTS staff_notified_at timestamptz;
+
 -- A checkout must register its reference and expected amount before using Monnify.
 CREATE TABLE IF NOT EXISTS catering_monnify_attempts (
   payment_reference uuid PRIMARY KEY,

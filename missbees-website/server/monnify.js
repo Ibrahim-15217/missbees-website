@@ -1,6 +1,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { minimumDepositRate } from "../src/data/catering.js";
-import { getDatabase, orderEndpoint, readOrder, readOrderBody, RequestError, uuid } from "./orders.js";
+import { brandedEmail, emailMoney } from "./email-template.js";
+import { getDatabase, orderEndpoint, readOrder, readOrderBody, RequestError, sendOrderEmail, uuid } from "./orders.js";
 
 const sandbox = "https://sandbox.monnify.com";
 const transactionId = /^MNFY\|[\w|.-]{1,220}$/;
@@ -113,7 +114,8 @@ async function creditPayment(connection, order, attempt, verified) {
     throw new RequestError(409, "This payment exceeds the remaining quote balance.");
   }
   await connection.query(
-    "INSERT INTO catering_payments (provider_reference, order_reference, amount_kobo) VALUES ($1, $2, $3)",
+    `INSERT INTO catering_payments (provider_reference, order_reference, amount_kobo, verified_at)
+     VALUES ($1, $2, $3, clock_timestamp())`,
     [`monnify:${attempt.transaction_reference}`, order.reference, amount],
   );
   await connection.query(
@@ -123,7 +125,59 @@ async function creditPayment(connection, order, attempt, verified) {
   );
 }
 
-export function createMonnifyCheckout(env = process.env, database, request = fetch) {
+async function notifyStaffOfPayment(db, transactionReference, env, sendEmail) {
+  try {
+    await inTransaction(db, async (connection) => {
+      const { rows: [payment] } = await connection.query(
+        `SELECT p.provider_reference, p.order_reference, p.amount_kobo, p.verified_at, p.staff_notified_at,
+                c.order_details ->> 'customerName' AS customer_name, c.quote ->> 'totalKobo' AS quote_total,
+                (SELECT SUM(previous.amount_kobo) FROM catering_payments previous
+                 WHERE previous.order_reference = p.order_reference
+                   AND (previous.verified_at, previous.provider_reference) <= (p.verified_at, p.provider_reference)) AS paid_to_date
+         FROM catering_payments p JOIN catering_orders c ON c.reference = p.order_reference
+         WHERE p.provider_reference = $1 AND c.order_details ->> 'demo' = 'true' FOR UPDATE OF p`,
+        [`monnify:${transactionReference}`],
+      );
+      if (!payment || payment.staff_notified_at) return;
+      const from = env.CATERING_FROM_EMAIL || env.DELIVERY_FROM_EMAIL;
+      const to = env.CATERING_STAFF_EMAIL || env.DELIVERY_STAFF_EMAIL;
+      if (!from || !to || !env.RESEND_API_KEY) throw new Error("Staff payment email is not configured");
+      const balance = Math.max(0, Number(payment.quote_total) - Number(payment.paid_to_date));
+      const title = balance > 0 ? "Catering deposit received" : "Catering quote paid in full";
+      await sendEmail(env, {
+        from,
+        to,
+        subject: `[TEST] ${title} · ${payment.order_reference}`,
+        ...brandedEmail({
+          demo: true,
+          title,
+          intro: "Monnify Sandbox verified this catering payment. The quote balance has been updated.",
+          details: [
+            ["Quote reference", payment.order_reference],
+            ["Customer", payment.customer_name || "—"],
+            ["Monnify transaction", transactionReference],
+            ["Payment received", emailMoney(Number(payment.amount_kobo) / 100)],
+            ["Total paid", emailMoney(Number(payment.paid_to_date) / 100)],
+            ["Quote total", emailMoney(Number(payment.quote_total) / 100)],
+            ["Remaining balance", emailMoney(balance / 100)],
+          ],
+          action: { label: "Open Staff Dashboard", url: new URL("/staff", env.ORDER_SITE_URL).href },
+        }),
+        key: `catering/payment/${transactionReference}/staff`,
+      });
+      await connection.query(
+        "UPDATE catering_payments SET staff_notified_at = now() WHERE provider_reference = $1",
+        [payment.provider_reference],
+      );
+    });
+    return true;
+  } catch {
+    console.error("Staff email pending for a verified Monnify Sandbox payment");
+    return false;
+  }
+}
+
+export function createMonnifyCheckout(env = process.env, database, request = fetch, sendEmail = sendOrderEmail) {
   return orderEndpoint(async (req) => {
     if (!monnifyEnabled(env)) throw new RequestError(503, "Monnify Sandbox is not enabled.");
     const token = req.headers["x-catering-quote"];
@@ -132,7 +186,7 @@ export function createMonnifyCheckout(env = process.env, database, request = fet
     const checking = action === "check";
     const db = database ?? getDatabase(env);
 
-    return inTransaction(db, async (connection) => {
+    const { notify, ...result } = await inTransaction(db, async (connection) => {
       const { rows: [order] } = await connection.query(
         `SELECT reference, quote, order_details FROM catering_orders
          WHERE quote_token = $1 AND status = 'approved' AND order_details ->> 'demo' = 'true' FOR UPDATE`,
@@ -152,7 +206,7 @@ export function createMonnifyCheckout(env = process.env, database, request = fet
         const verified = await verifyTransaction(accessToken, active.transaction_reference, request);
         if (verified.paymentStatus === "PAID") {
           await creditPayment(connection, order, active, verified);
-          return { refresh: true };
+          return { refresh: true, notify: active.transaction_reference };
         }
         if (checking) return { pending: true };
         if (verified.paymentStatus === "PENDING") {
@@ -202,10 +256,12 @@ export function createMonnifyCheckout(env = process.env, database, request = fet
       );
       return { checkoutUrl: checkoutUrl.href };
     });
+    if (notify) await notifyStaffOfPayment(db, notify, env, sendEmail);
+    return result;
   }, ["POST"]);
 }
 
-export function createMonnifyWebhook(env = process.env, database, request = fetch) {
+export function createMonnifyWebhook(env = process.env, database, request = fetch, sendEmail = sendOrderEmail) {
   return orderEndpoint(async (req) => {
     if (!monnifyEnabled(env)) {
       throw new RequestError(503, "Monnify Sandbox is not enabled.");
@@ -233,24 +289,27 @@ export function createMonnifyWebhook(env = process.env, database, request = fetc
       "SELECT * FROM catering_monnify_attempts WHERE payment_reference = $1",
       [paymentReference],
     );
-    if (!attempt || attempt.transaction_reference !== transactionReference || attempt.verified_transaction_reference) {
-      return { received: true };
+    if (!attempt || attempt.transaction_reference !== transactionReference) return { received: true };
+    if (!attempt.verified_transaction_reference) {
+      const accessToken = await authenticate(env, request);
+      const verified = await verifyTransaction(accessToken, transactionReference, request);
+      if (verified.paymentStatus === "PENDING") throw new RequestError(503, "Monnify has not confirmed the payment yet.");
+      await inTransaction(db, async (connection) => {
+        const { rows: [order] } = await connection.query(
+          `SELECT reference, quote FROM catering_orders
+           WHERE reference = $1 AND status = 'approved' AND order_details ->> 'demo' = 'true' FOR UPDATE`,
+          [attempt.order_reference],
+        );
+        if (!order) throw new RequestError(409, "No approved sandbox quote matches this payment.");
+        const { rows: [current] } = await connection.query(
+          "SELECT * FROM catering_monnify_attempts WHERE payment_reference = $1", [paymentReference],
+        );
+        await creditPayment(connection, order, current, verified);
+      });
     }
-    const accessToken = await authenticate(env, request);
-    const verified = await verifyTransaction(accessToken, transactionReference, request);
-    if (verified.paymentStatus === "PENDING") throw new RequestError(503, "Monnify has not confirmed the payment yet.");
-    await inTransaction(db, async (connection) => {
-      const { rows: [order] } = await connection.query(
-        `SELECT reference, quote FROM catering_orders
-         WHERE reference = $1 AND status = 'approved' AND order_details ->> 'demo' = 'true' FOR UPDATE`,
-        [attempt.order_reference],
-      );
-      if (!order) throw new RequestError(409, "No approved sandbox quote matches this payment.");
-      const { rows: [current] } = await connection.query(
-        "SELECT * FROM catering_monnify_attempts WHERE payment_reference = $1", [paymentReference],
-      );
-      await creditPayment(connection, order, current, verified);
-    });
+    if (!await notifyStaffOfPayment(db, transactionReference, env, sendEmail)) {
+      throw new RequestError(503, "Payment recorded. Staff email is still pending.");
+    }
     return { received: true };
   }, ["POST"]);
 }
