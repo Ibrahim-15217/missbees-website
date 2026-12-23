@@ -84,7 +84,7 @@ function Contact() {
               <div className="contact-panel">
                 <div className="contact-panel__glow" aria-hidden="true" />
                 <h2 className="contact-panel__title">How can we help?</h2>
-                <p className="contact-panel__sub">Food delivery is available in supported areas of Maiduguri. We take catering requests across Nigeria.</p>
+                <p className="contact-panel__sub">Food delivery covers Maiduguri for a flat ₦1,500 per order. We take catering requests across Nigeria.</p>
 
                 <ul className="contact-list">
                   {panelItems.map((item) => (

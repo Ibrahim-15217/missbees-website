@@ -3,7 +3,7 @@ import restaurant from "./restaurant";
 const faqs = [
   {
     q: "Where is Missbees located?",
-    a: restaurant.address ? `The restaurant address is ${restaurant.address}. See Contact for more details.` : "Food delivery serves supported areas of Maiduguri. The branch address will be published once confirmed.",
+    a: restaurant.address ? `The restaurant address is ${restaurant.address}. See Contact for more details.` : "Food delivery covers Maiduguri. The branch address will be published once confirmed.",
   },
   {
     q: "What are your opening hours?",
@@ -19,7 +19,7 @@ const faqs = [
   },
   {
     q: "Do you deliver?",
-    a: "Food delivery is limited to supported areas of Maiduguri and is paid in person. Use Order for Delivery on the Menu page to check available areas.",
+    a: "We deliver anywhere in Maiduguri for a flat ₦1,500 per order. Pay when your order is delivered.",
   },
   {
     q: "Are any of your dishes vegetarian?",
