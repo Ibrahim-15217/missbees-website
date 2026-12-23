@@ -3,24 +3,12 @@ import menu from "../src/data/menu.js";
 import { brandedEmail, emailMoney } from "./email-template.js";
 import { getDatabase, phoneNumber, readOrder, RequestError, sendOrderEmail, text, uuid } from "./orders.js";
 
-const sampleAreas = [
-  { id: "demo-central", name: "Sample area: Central Maiduguri", fee: 1000 },
-  { id: "demo-east", name: "Sample area: East Maiduguri", fee: 1500 },
-];
+const maiduguri = { id: "maiduguri", name: "Maiduguri", fee: 1500 };
 const menuById = new Map(menu.map((item) => [item.id, item]));
 
 function deliveryConfig(env) {
   const demo = env.DELIVERY_MODE === "demo" && env.VERCEL_ENV !== "production";
   if (!demo && env.DELIVERY_MODE !== "live") return { enabled: false };
-
-  const areas = demo ? sampleAreas : JSON.parse(env.DELIVERY_AREAS_JSON || "[]");
-  if (!Array.isArray(areas) || !areas.length || areas.some((area) =>
-    typeof area?.id !== "string" || !/^[a-z0-9-]{1,50}$/.test(area.id) ||
-    typeof area.name !== "string" || !area.name.trim() || area.name.length > 100 ||
-    !Number.isSafeInteger(area.fee) || area.fee < 0 || area.fee > 1_000_000
-  ) || new Set(areas.map((area) => area.id)).size !== areas.length) {
-    throw new Error("Invalid delivery area configuration");
-  }
 
   const canOrder = Boolean(
     env.DATABASE_URL && env.RESEND_API_KEY && env.DELIVERY_FROM_EMAIL && env.DELIVERY_STAFF_EMAIL
@@ -29,7 +17,7 @@ function deliveryConfig(env) {
     enabled: demo || canOrder,
     demo,
     canOrder,
-    areas: areas.map(({ id, name, fee }) => ({ id, name, fee })),
+    areas: [maiduguri],
   };
 }
 
@@ -54,7 +42,7 @@ function matchesOrder(input, order) {
 
 function priceOrder(input, config) {
   const area = config.areas.find(({ id }) => id === input.areaId);
-  if (!area) throw new RequestError(400, "Choose an available Maiduguri delivery area.");
+  if (!area) throw new RequestError(400, "Reload the page to see the current Maiduguri delivery option.");
   if (!Array.isArray(input.items) || !input.items.length || input.items.length > menu.length) {
     throw new RequestError(400, "Choose at least one dish from the menu.");
   }

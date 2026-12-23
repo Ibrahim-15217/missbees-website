@@ -57,8 +57,8 @@ For live enquiries, set `CONTACT_MODE=live`, `CONTACT_INBOX` to an inbox the res
 Visit `/delivery` or choose **Order for Delivery** on the Menu page. The checkout is available only within Maiduguri and records payment as due in person.
 
 1. Apply `server/delivery-schema.sql` to a PostgreSQL database and set its connection string as `DATABASE_URL`. Use a separate database for staging.
-2. Set `DELIVERY_MODE=demo` for the sample areas and fees. Set `RESEND_API_KEY`, `DELIVERY_FROM_EMAIL` (a verified Resend sender), and `DELIVERY_STAFF_EMAIL` (a test inbox for staging) to submit test orders and receive staff emails. Without those settings, the demo shows the checkout but cannot submit an order.
-3. For launch, set `DELIVERY_MODE=live` and supply client-approved areas and whole-naira fees in `DELIVERY_AREAS_JSON`, for example `[{"id":"approved-area","name":"Approved Area","fee":1000}]` with the real values substituted. Confirm menu prices, use the production database and staff inbox, and rate-limit `POST /api/delivery` at the hosting edge before enabling live orders.
+2. Set `DELIVERY_MODE=demo`. Delivery has a flat ₦1,500 fee across Maiduguri. Set `RESEND_API_KEY`, `DELIVERY_FROM_EMAIL` (a verified Resend sender), and `DELIVERY_STAFF_EMAIL` (a test inbox for staging) to submit test orders and receive staff emails. Without those settings, the demo shows the checkout but cannot submit an order.
+3. For launch, set `DELIVERY_MODE=live`. Confirm menu prices, use the production database and staff inbox, and rate-limit `POST /api/delivery` at the hosting edge before enabling live orders.
 
 Vite serves the API locally, and `api/delivery.js` serves it on Vercel. Set the server variables in `.env` locally or in the appropriate Vercel environment. Orders are saved before staff email is sent. When the email fails, the same checkout can retry without placing another order. In the database, orders with a null `staff_notified_at` still need staff follow-up.
 

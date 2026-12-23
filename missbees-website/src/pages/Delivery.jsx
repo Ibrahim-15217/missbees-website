@@ -49,7 +49,6 @@ function Delivery() {
     if (selectedDish) basket[selectedDish.id] ||= 1;
     return basket;
   });
-  const [areaId, setAreaId] = useState("");
   const [requestId, setRequestId] = useState(loadRequestId);
   const [recovering, setRecovering] = useState(Boolean(requestId));
   const [receipt, setReceipt] = useState(null);
@@ -88,7 +87,7 @@ function Delivery() {
     }
   }, [quantities, receipt]);
 
-  const area = config?.areas?.find((entry) => entry.id === areaId);
+  const area = config?.areas?.[0];
   const items = menu.filter((item) => quantities[item.id] > 0);
   const visibleItems = category === "All" ? menu : menu.filter((item) => item.category === category);
   const portions = items.reduce((count, item) => count + quantities[item.id], 0);
@@ -147,7 +146,7 @@ function Delivery() {
     event.preventDefault();
     if (sendingRef.current || pending || recovering || receipt || !config?.canOrder) return;
     if (!items.length || !area) {
-      setError("Choose at least one dish and a delivery area.");
+      setError("Choose at least one dish to place a delivery order.");
       return;
     }
     const id = requestId || crypto.randomUUID();
@@ -160,7 +159,7 @@ function Delivery() {
     sendOrder({
       ...Object.fromEntries(new FormData(event.currentTarget)),
       requestId: id,
-      areaId,
+      areaId: area.id,
       expectedTotal: total,
       items: items.map(({ id }) => ({ id, quantity: quantities[id] })),
     });
@@ -179,7 +178,6 @@ function Delivery() {
     setRequestId(null);
     setReceipt(null);
     setQuantities({});
-    setAreaId("");
     setError("");
   }
 
@@ -206,7 +204,7 @@ function Delivery() {
             </div>
           )}
           {config?.demo && (
-            <OrderNotice><strong>Preview only.</strong> Sample areas and fees are for testing. Orders will not be fulfilled.</OrderNotice>
+            <OrderNotice><strong>Preview only.</strong> Test orders will not be fulfilled.</OrderNotice>
           )}
           {recovering && (
             <div className="order-card order-empty">
@@ -256,15 +254,8 @@ function Delivery() {
                     })}
                   </div>
                 </OrderStep>
-                <OrderStep id="delivery-details" number="02" title="Delivery details" description="Choose a Maiduguri area and leave a number your rider can call." disabled={Boolean(pending)}>
+                <OrderStep id="delivery-details" number="02" title="Delivery details" description="Enter your Maiduguri street address and a number your rider can call." disabled={Boolean(pending)}>
                   <div className="form__grid">
-                    <div className="form-group">
-                      <label className="form-label" htmlFor="delivery-area">Delivery area</label>
-                      <select id="delivery-area" className="form-control" required value={areaId} onChange={(event) => setAreaId(event.target.value)}>
-                        <option value="">Select an area</option>
-                        {config.areas.map(({ id, name, fee }) => <option key={id} value={id}>{name} · {menuPrice(fee)}</option>)}
-                      </select>
-                    </div>
                     {fields.map(({ label, name, ...attributes }) => (
                       <div className="form-group" key={name}>
                         <label className="form-label" htmlFor={`delivery-${name}`}>{label}</label>
@@ -288,8 +279,8 @@ function Delivery() {
                 ) : <p className="order-panel__muted">Your basket is empty. Add a dish to get started.</p>}
                 <dl className="order-totals" aria-live="polite">
                   <div><dt>Food subtotal</dt><dd>{menuPrice(subtotal)}</dd></div>
-                  <div><dt>Delivery fee</dt><dd>{area ? menuPrice(area.fee) : "Select an area"}</dd></div>
-                  <div className="order-totals__total"><dt>Total due in person</dt><dd>{area ? menuPrice(total) : "—"}</dd></div>
+                  <div><dt>Flat Maiduguri delivery fee</dt><dd>{area ? menuPrice(area.fee) : "—"}</dd></div>
+                  <div className="order-totals__total"><dt>Total due in person</dt><dd>{items.length && area ? menuPrice(total) : "—"}</dd></div>
                 </dl>
                 <p className="order-panel__muted">Pay when your order is delivered.</p>
                 {notice && <OrderNotice role="status">{notice}</OrderNotice>}
