@@ -21,6 +21,9 @@ const statuses = {
   dispatched: ["Dispatched", "gold"],
   delivered: ["Delivered", "success"],
   collected: ["Payment collected", "success"],
+  unpaid: ["Unpaid", "neutral"],
+  partial: ["Partially paid", "gold"],
+  paidInFull: ["Paid in full", "success"],
 };
 
 const initialFilters = { search: "", date: "", cateringStatus: "", deliveryStatus: "", cateringPage: 1, deliveryPage: 1 };
@@ -117,14 +120,16 @@ function QuoteEditor({ order, busy, act }) {
   );
 }
 
-function StaffOrderSummary({ title, description, status, demo }) {
+function StaffOrderSummary({ title, description, status, paymentStatus, demo }) {
   const [label, tone] = statuses[status];
+  const paymentBadge = statuses[paymentStatus];
   return (
     <summary className="staff-order__summary">
       <span className="staff-order__name"><strong>{title}</strong><small>{description}</small></span>
       <span className="staff-order__badges">
         {demo && <span className="order-badge order-badge--neutral">Test</span>}
         <span className={`order-badge order-badge--${tone}`}>{label}</span>
+        {paymentBadge && <span className={`order-badge order-badge--${paymentBadge[1]}`}>{paymentBadge[0]}</span>}
       </span>
       <span className="staff-order__chevron" aria-hidden="true" />
     </summary>
@@ -216,10 +221,14 @@ function CustomerQuoteLink({ getLink, busy }) {
 
 function CateringCard({ order, active, busy, act, getQuoteLink }) {
   const details = order.order_details;
+  const paid = Number(order.paid_kobo);
+  const balance = Math.max(0, (order.quote?.totalKobo ?? 0) - paid);
+  const paymentStatus = order.quote && (balance === 0 ? "paidInFull" : paid > 0 ? "partial" : "unpaid");
+  const payments = order.payment_history ?? [];
   const run = (action, data) => act("catering", order.reference, action, data);
   return (
     <details className="order-card staff-order" open={active ? true : undefined}>
-      <StaffOrderSummary title={details.eventType} description={`${details.eventDate} · ${details.eventTime} WAT · ${details.city}, ${details.state}`} status={order.status} demo={details.demo} />
+      <StaffOrderSummary title={details.eventType} description={`${details.eventDate} · ${details.eventTime} WAT · ${details.city}, ${details.state}`} status={order.status} paymentStatus={paymentStatus} demo={details.demo} />
       <div className="staff-order__body">
         <dl className="order-facts">
           <div><dt>Booking</dt><dd>{details.kind === "custom" ? "Custom" : "Standard"} catering · {details.guests} guests</dd></div>
@@ -237,8 +246,22 @@ function CateringCard({ order, active, busy, act, getQuoteLink }) {
             <ul className="order-lines order-lines--light">
               {order.quote.items.map((item, index) => <li key={index}><span className="quote-item-description">{item.label}</span><strong>{money(item.amountKobo)}</strong></li>)}
             </ul>
-            <p>Verified payments: {money(Number(order.paid_kobo))}</p>
-            <p>Balance: {money(Math.max(0, order.quote.totalKobo - Number(order.paid_kobo)))}</p>
+            <p>Verified payments: {money(paid)}</p>
+            <p>Balance: {money(balance)}</p>
+            <h4>Payment history</h4>
+            {payments.length > 0 ? (
+              <ul className="order-lines order-lines--light">
+                {payments.map(({ reference, amountKobo, verifiedAt }) => (
+                  <li key={reference}>
+                    <span className="staff-order__name">
+                      <span>Transaction: {reference.replace(/^monnify:/, "")}</span>
+                      <small>Verified <time dateTime={verifiedAt}>{dateTime.format(new Date(verifiedAt))} WAT</time></small>
+                    </span>
+                    <strong>{money(amountKobo)}</strong>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="order-muted">No verified payments yet.</p>}
             <CustomerQuoteLink getLink={() => getQuoteLink(order.reference)} busy={busy} />
           </div>
         )}

@@ -255,7 +255,11 @@ export function createCateringHandler(env = process.env, database, sendEmail = s
 
 const cateringColumns = `c.reference, c.created_at, c.order_details, c.status, c.quote, c.rejection_reason,
   c.staff_notified_at, c.acknowledged_at, c.decision_notified_at,
-  COALESCE((SELECT SUM(amount_kobo) FROM catering_payments WHERE order_reference = c.reference), 0) AS paid_kobo`;
+  COALESCE((SELECT SUM(amount_kobo) FROM catering_payments WHERE order_reference = c.reference), 0) AS paid_kobo,
+  COALESCE((SELECT jsonb_agg(jsonb_build_object(
+    'reference', provider_reference, 'amountKobo', amount_kobo, 'verifiedAt', verified_at
+  ) ORDER BY verified_at DESC, provider_reference)
+  FROM catering_payments WHERE order_reference = c.reference), '[]'::jsonb) AS payment_history`;
 const pageSize = 20;
 const cateringStatuses = ["", "pending", "approved", "rejected"];
 const deliveryStatuses = ["", "received", "dispatched", "unpaid", "collected"];
