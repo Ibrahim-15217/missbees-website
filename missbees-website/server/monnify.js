@@ -78,10 +78,20 @@ async function inTransaction(db, work) {
 }
 
 function paidAmount(verified, attempt) {
-  if (verified.paymentStatus !== "PAID" || verified.currencyCode !== "NGN"
-      || verified.paymentReference !== attempt.payment_reference
-      || verified.transactionReference !== attempt.transaction_reference
-      || amountInKobo(verified.amountPaid) !== Number(attempt.amount_kobo)) {
+  const currency = verified.currencyCode ?? verified.currency;
+  const paymentMatches = verified.paymentReference === attempt.payment_reference;
+  const transactionMatches = verified.transactionReference === attempt.transaction_reference;
+  const amountMatches = amountInKobo(verified.amountPaid) === Number(attempt.amount_kobo);
+  if (verified.paymentStatus !== "PAID" || currency !== "NGN"
+      || !paymentMatches || !transactionMatches || !amountMatches) {
+    console.warn("Monnify Sandbox payment did not match", {
+      paid: verified.paymentStatus === "PAID",
+      currencyPresent: typeof currency === "string",
+      currencyMatches: currency === "NGN",
+      paymentMatches,
+      transactionMatches,
+      amountMatches,
+    });
     throw new RequestError(409, "Monnify did not confirm the expected payment.");
   }
   return Number(attempt.amount_kobo);
