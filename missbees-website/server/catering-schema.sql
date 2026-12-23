@@ -30,3 +30,18 @@ CREATE TABLE IF NOT EXISTS catering_payments (
 );
 
 CREATE INDEX IF NOT EXISTS catering_payments_order_reference ON catering_payments (order_reference);
+
+-- A checkout must register its reference and expected amount before using Monnify.
+CREATE TABLE IF NOT EXISTS catering_monnify_attempts (
+  payment_reference uuid PRIMARY KEY,
+  order_reference uuid NOT NULL REFERENCES catering_orders (reference),
+  amount_kobo bigint NOT NULL CHECK (amount_kobo > 0),
+  transaction_reference text NOT NULL UNIQUE,
+  checkout_url text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  closed_at timestamptz,
+  verified_transaction_reference text UNIQUE
+);
+
+CREATE INDEX IF NOT EXISTS catering_monnify_attempts_order_reference
+  ON catering_monnify_attempts (order_reference, created_at DESC);

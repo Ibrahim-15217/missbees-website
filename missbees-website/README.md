@@ -80,6 +80,12 @@ Keep the staff key and Resend credentials server-side. Rate-limit public order s
 
 To let a client receive their own **test catering emails**, verify a domain in Resend and set `CATERING_FROM_EMAIL` to an address on that domain. Add the client's address to `CATERING_DEMO_RECIPIENTS` (comma-separated), with both variables scoped to the Preview branch. Use a sending API key that can send from that domain. After redeploying, submit a fresh request using the approved address. Catering messages still carry `[TEST]`; staff notifications stay in the staff inbox, and customer emails for other addresses go there too. The Resend test sender does not enable direct customer delivery. Invite the client to the protected Preview so they can open their quote link without access to your Vercel team.
 
+### Monnify Sandbox for approved catering quotes
+
+Apply the current `server/catering-schema.sql` to the demo database, then set the four `MONNIFY_*` variables from `.env.example` on the Preview branch and redeploy. Use the sandbox API key, secret key, and contract code together, with `MONNIFY_BASE_URL=https://sandbox.monnify.com`. The integration only enables checkout for approved demo quotes and is disabled in production.
+
+In Monnify Sandbox, set **Developers → Webhook URLs → Transaction Completion** to the Preview URL ending in `/api/monnify-webhook`. If Preview uses Vercel Authentication, use Vercel's automation bypass query parameter and keep the complete URL private. Monnify Sandbox can send unsigned events; the webhook verifies those transactions directly with Monnify before recording a payment. On the quote page, **Check payment** can also reconcile an approved payment after the customer returns from checkout.
+
 ## Images
 
 Current images are curated stock placeholders from Unsplash (`images.unsplash.com` URLs in `src/data/*`). Replace them with real Missbees photos when available by swapping the `image` fields in the data files.

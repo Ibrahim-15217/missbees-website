@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import PageHero from "../components/PageHero";
 import Seo from "../components/Seo";
 import Icon from "../components/icons";
@@ -7,13 +7,32 @@ import { OrderNotice } from "../components/OrderUI";
 import { minimumDepositRate } from "../data/catering";
 import { money, orderApi } from "../order-api";
 
+const returnQuoteKey = "missbees-monnify-return-quote";
+
 function CateringQuote() {
-  const { hash } = useLocation();
+  const { hash, search } = useLocation();
+  const navigate = useNavigate();
   const token = new URLSearchParams(hash.slice(1)).get("quote");
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [choice, setChoice] = useState("full");
   const [depositAmount, setDepositAmount] = useState("");
+  const [paymentError, setPaymentError] = useState("");
+  const [checking, setChecking] = useState(false);
+  const [paymentNotice, setPaymentNotice] = useState(null);
+  const [redirecting, setRedirecting] = useState(false);
+
+  useEffect(() => {
+    if (token || !new URLSearchParams(search).has("paymentReference")) return;
+    try {
+      const previous = sessionStorage.getItem(returnQuoteKey);
+      if (!previous) return;
+      sessionStorage.removeItem(returnQuoteKey);
+      navigate({ pathname: "/pay", search: "?returned=1", hash: `quote=${encodeURIComponent(previous)}` }, { replace: true });
+    } catch {
+      // The customer can reopen the original quote link if storage is unavailable.
+    }
+  }, [token, search, navigate]);
 
   useEffect(() => {
     if (!token) return undefined;
@@ -41,6 +60,59 @@ function CateringQuote() {
   const canDeposit = minimumToPay > 0 && minimumToPay < balance;
   const previewAmount = depositAmount === "" ? minimumToPay : Math.round(Number(depositAmount) * 100);
   const validAmount = Number.isSafeInteger(previewAmount) && previewAmount >= minimumToPay && previewAmount <= balance;
+  const useDeposit = choice === "deposit" && canDeposit;
+  const displayedPaymentNotice = paymentNotice ?? (search === "?returned=1"
+    ? "Back from Monnify. Your balance updates after the payment is verified." : "");
+
+  async function paymentRequest(data) {
+    return orderApi("monnify-checkout", { headers: { "X-Catering-Quote": token }, data });
+  }
+
+  async function refreshQuote() {
+    const quote = await orderApi("catering", { headers: { "X-Catering-Quote": token } });
+    setResult({ token, quote });
+  }
+
+  async function startCheckout() {
+    setRedirecting(true);
+    setPaymentError("");
+    setPaymentNotice("");
+    try {
+      const payment = await paymentRequest({ amountKobo: useDeposit ? previewAmount : balance });
+      if (payment.refresh) {
+        await refreshQuote();
+        setPaymentNotice("Your verified balance has been updated.");
+        return;
+      }
+      try {
+        sessionStorage.setItem(returnQuoteKey, token);
+      } catch {
+        // The private quote link still works if storage is unavailable.
+      }
+      window.location.assign(payment.checkoutUrl);
+    } catch (failure) {
+      setPaymentError(failure.message);
+    } finally {
+      setRedirecting(false);
+    }
+  }
+
+  async function checkPayment() {
+    setChecking(true);
+    setPaymentError("");
+    setPaymentNotice("");
+    try {
+      const payment = await paymentRequest({ action: "check" });
+      await refreshQuote();
+      setPaymentNotice(payment.pending
+        ? "Monnify hasn’t confirmed a payment for this checkout yet."
+        : "The quote shows the latest verified balance.");
+    } catch (failure) {
+      setPaymentError(failure.message);
+    } finally {
+      setChecking(false);
+    }
+  }
 
   return (
     <>
@@ -75,7 +147,7 @@ function CateringQuote() {
                 </section>
                 {balance > 0 && (
                   <fieldset className="order-card order-step">
-                    <legend className="order-step__legend">Preview payment options</legend>
+                   <legend className="order-step__legend">{order.paymentsAvailable ? "Sandbox payment options" : "Preview payment options"}</legend>
                     <div className="order-step__body">
                       <div className="order-choices">
                         <label className="order-choice">
@@ -96,10 +168,26 @@ function CateringQuote() {
                           <span className="order-muted">{validAmount ? `Balance after this payment: ${money(balance - previewAmount)}` : "Enter an amount between the minimum and the full balance."}</span>
                         </label>
                       )}
-                      <OrderNotice><strong>Payment preview only.</strong> Online catering payments are not available yet. A quote does not reserve your event date. Contact Missbees to confirm the next step.</OrderNotice>
+                       {order.paymentsAvailable ? (
+                         <>
+                           <OrderNotice><strong>Sandbox only.</strong> Use Monnify’s test payment options. No real funds will be collected and this does not reserve your event date.</OrderNotice>
+                           <div className="order-panel__action">
+                             <button type="button" className="btn btn--gold" disabled={checking || redirecting || (useDeposit && !validAmount)} onClick={startCheckout}>
+                               {redirecting ? "Opening Monnify…" : "Continue to Monnify Sandbox"}
+                             </button>
+                             <button type="button" className="btn btn--outline" disabled={checking || redirecting} onClick={checkPayment}>
+                               {checking ? "Checking payment…" : "Check payment"}
+                             </button>
+                           </div>
+                         </>
+                       ) : (
+                         <OrderNotice><strong>Payment preview only.</strong> Online catering payments are not available yet. A quote does not reserve your event date. Contact Missbees to confirm the next step.</OrderNotice>
+                       )}
                     </div>
                   </fieldset>
-                )}
+                 )}
+                 {paymentError && <OrderNotice tone="error" role="alert">{paymentError}</OrderNotice>}
+                 {displayedPaymentNotice && <OrderNotice role="status">{displayedPaymentNotice}</OrderNotice>}
               </div>
               <aside className="order-panel order-panel--sticky" aria-labelledby="quote-balance">
                 <p className="order-kicker"><Icon name="quality" /> Missbees Catering</p>

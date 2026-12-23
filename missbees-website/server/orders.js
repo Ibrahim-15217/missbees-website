@@ -18,7 +18,7 @@ export function getDatabase(env) {
   }));
 }
 
-export async function readOrder(req, maxBytes = 16 * 1024) {
+export async function readOrderBody(req, maxBytes = 16 * 1024) {
   if (!/^application\/json(?:;|$)/i.test(req.headers["content-type"] || "")) {
     throw new RequestError(415, "Send the order as JSON.");
   }
@@ -29,8 +29,13 @@ export async function readOrder(req, maxBytes = 16 * 1024) {
     if (bytes > maxBytes) throw new RequestError(413, "The order is too large.");
     chunks.push(chunk);
   }
+  return Buffer.concat(chunks);
+}
+
+export async function readOrder(req, maxBytes) {
+  const raw = await readOrderBody(req, maxBytes);
   try {
-    const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const body = JSON.parse(raw.toString("utf8"));
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error();
     return body;
   } catch {
@@ -69,15 +74,15 @@ export async function sendOrderEmail(env, { from, to, subject, message, html, re
   if (!response.ok) throw new Error(`Email provider returned ${response.status}`);
 }
 
-export function orderEndpoint(handler) {
+export function orderEndpoint(handler, methods = ["GET", "POST"]) {
   return async (req, res) => {
     const json = (status, data) => {
       res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
       res.end(JSON.stringify(data));
     };
     try {
-      if (req.method !== "GET" && req.method !== "POST") {
-        res.setHeader("Allow", "GET, POST");
+      if (!methods.includes(req.method)) {
+        res.setHeader("Allow", methods.join(", "));
         return json(405, { error: "Method not allowed." });
       }
       return json(200, await handler(req));

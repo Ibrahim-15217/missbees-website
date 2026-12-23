@@ -3,6 +3,7 @@ import { defineConfig, loadEnv } from 'vite'
 import { createDeliveryHandler } from './server/delivery.js'
 import { createCateringHandler, createStaffHandler } from './server/catering.js'
 import { createContactHandler } from './server/contact.js'
+import { createMonnifyCheckout, createMonnifyWebhook } from './server/monnify.js'
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
@@ -12,6 +13,8 @@ export default defineConfig(({ mode }) => {
     ['/api/catering', createCateringHandler(env)],
     ['/api/staff', createStaffHandler(env)],
     ['/api/contact', createContactHandler(env)],
+    ['/api/monnify-webhook', createMonnifyWebhook(env)],
+    ['/api/monnify-checkout', createMonnifyCheckout(env)],
   ])
   const mountOrders = (server) => {
     server.middlewares.use((req, res, next) => {

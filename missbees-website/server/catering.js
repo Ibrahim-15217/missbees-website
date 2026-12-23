@@ -2,6 +2,7 @@ import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto
 import menu from "../src/data/menu.js";
 import { eventTypes, quoteItemDescriptionLimit, selectionGroups, states } from "../src/data/catering.js";
 import { notifyDeliveryStaff } from "./delivery.js";
+import { monnifyEnabled } from "./monnify.js";
 import { brandedEmail, emailMoney } from "./email-template.js";
 import { getDatabase, orderEndpoint, phoneNumber, readOrder, RequestError, sendOrderEmail, text, uuid } from "./orders.js";
 
@@ -227,7 +228,7 @@ export function createCateringHandler(env = process.env, database, sendEmail = s
         eventTime: order.order_details.eventTime,
         quote: order.quote,
         paidKobo: Number(order.paid),
-        paymentsAvailable: false,
+        paymentsAvailable: order.order_details.demo === true && monnifyEnabled(env),
       };
     }
 
