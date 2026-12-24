@@ -585,14 +585,14 @@ function Staff() {
                     </select>
                   )}
                 </div>
-                {view === "delivery" && <label className="form-group">
-                  <span className="form-label">Order type</span>
-                  <select className="form-control" value={filters.fulfillment} onChange={(event) => updateFilter("fulfillment", event.target.value)}>
+                {view === "delivery" && <div className="form-group">
+                  <label className="form-label" htmlFor="staff-fulfillment">Order type</label>
+                  <select id="staff-fulfillment" className="form-control" value={filters.fulfillment} onChange={(event) => updateFilter("fulfillment", event.target.value)}>
                     <option value="">Delivery and pickup</option>
                     <option value="delivery">Delivery</option>
                     <option value="pickup">Pickup</option>
                   </select>
-                </label>}
+                </div>}
                 {view === "catering" && <label className="form-group">
                   <span className="form-label">Event date</span>
                   <input className="form-control" type="date" value={filters.date} onChange={(event) => updateFilter("date", event.target.value)} />
