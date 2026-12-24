@@ -186,6 +186,25 @@
   border-top: 3px solid var(--color-gold);
 }
 
+.order-receipt__header,
+.staff-confirmation__header {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+}
+
+.order-receipt__details { display: grid; gap: 0.7rem; width: 100%; }
+
+.order-receipt__total {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-block: 0.8rem;
+  border-top: 1px solid var(--order-border);
+  font-weight: 600;
+}
+
 .order-receipt__reference {
   display: grid;
   gap: 0.2rem;
@@ -201,6 +220,7 @@
 .order-copy { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
 .order-copy .btn { padding: 0.45rem 0.8rem; font-size: 0.8rem; }
 .order-submit { display: grid; justify-items: start; gap: 0.85rem; }
+.order-basket-remove { display: block; width: fit-content; margin-top: 0.3rem; padding: 0.35rem 0.6rem; font-size: 0.75rem; }
 
 .order-panel {
   display: grid;
@@ -405,6 +425,22 @@
 .staff-quote-line .btn { margin-top: 1.65rem; padding-inline: 0.75rem; font-size: 0.82rem; }
 .staff-search { flex: 1 1 14rem; }
 
+.staff-delivery-controls > summary {
+  cursor: pointer;
+  padding-block: 0.1rem;
+}
+.staff-delivery-controls > summary .order-badge { margin-inline-start: 0.45rem; }
+.staff-delivery-controls > .order-stack { margin-top: 0.9rem; }
+.staff-availability {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.45rem;
+  min-width: 0;
+  border: 0;
+}
+.staff-availability legend { font-weight: 700; }
+.staff-availability p { grid-column: 1 / -1; }
+
 .staff-confirmation {
   width: min(32rem, calc(100% - 2rem));
   max-height: calc(100dvh - 2rem);
@@ -421,6 +457,20 @@
 
 .staff-confirmation[open] { display: grid; gap: 0.9rem; }
 .staff-confirmation::backdrop { background: rgba(21, 16, 15, 0.65); }
+.staff-confirmation__customer {
+  padding: 0.7rem 0.85rem;
+  border-radius: var(--radius-sm);
+  background: var(--order-soft);
+  overflow-wrap: anywhere;
+}
+.staff-confirmation__actions {
+  justify-content: flex-end;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--order-border);
+}
+.staff-confirmation--warning { border-top-color: #912b23; }
+.staff-confirmation--warning .btn--primary { background: #912b23; color: #fff; }
+.staff-confirmation--warning .btn--primary:hover { background: #76221c; }
 
 @media (min-width: 880px) and (min-height: 700px) {
   .order-panel--sticky { position: sticky; top: calc(var(--nav-height) + 1rem); }

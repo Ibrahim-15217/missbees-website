@@ -1,4 +1,6 @@
 import restaurant from "./restaurant";
+import { deliveryArea } from "./delivery";
+import { menuPrice } from "../order-api";
 
 const faqs = [
   {
@@ -19,7 +21,7 @@ const faqs = [
   },
   {
     q: "Do you deliver?",
-    a: "We deliver anywhere in Maiduguri for a flat ₦1,500 per order. Pay when your order is delivered.",
+    a: `We deliver anywhere in ${deliveryArea.name} for a flat ${menuPrice(deliveryArea.fee)} per order. Pay when your order is delivered.`,
   },
   {
     q: "Are any of your dishes vegetarian?",

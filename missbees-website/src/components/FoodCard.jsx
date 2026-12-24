@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { menuPrice } from "../order-api";
 
-function FoodCard({ item, orderable = false }) {
+function FoodCard({ item, orderable = false, soldOut = false, paused = false }) {
   return (
     <article className="card">
       <div className="card__media">
@@ -14,11 +14,12 @@ function FoodCard({ item, orderable = false }) {
         <p className="card__desc">{item.description}</p>
         <div className="card__meta">
           <span className="card__price">{menuPrice(item.price)}</span>
-          {orderable && (
-            <Link to="/delivery" state={{ dishId: item.id }} className="btn btn--outline card__order" aria-label={`Order ${item.name}`}>
-              Order This Dish
+          {orderable && !soldOut && !paused && (
+            <Link to="/delivery" state={{ dishId: item.id }} className="btn btn--outline card__order" aria-label={`Order this dish — ${item.name}`}>
+              Order this dish
             </Link>
           )}
+          {soldOut && <span className="order-badge order-badge--neutral">Sold out for delivery</span>}
         </div>
       </div>
     </article>

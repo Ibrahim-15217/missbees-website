@@ -11,24 +11,6 @@ const values = [
   { title: "Satisfaction", text: "We are not happy until you are. Every plate, every time." },
 ];
 
-const team = [
-  {
-    name: "Mrs. Abba",
-    role: "Founder & Head of Operations",
-    image: "https://images.unsplash.com/photo-1577219491135-ce391730fb2c?auto=format&fit=crop&w=800&q=80",
-  },
-  {
-    name: "Chef Ibrahim",
-    role: "Head Chef",
-    image: "https://images.unsplash.com/photo-1583394293214-28ded15ee548?auto=format&fit=crop&w=800&q=80",
-  },
-  {
-    name: "Fatima B.",
-    role: "Catering Manager",
-    image: "https://images.unsplash.com/photo-1581299894007-aaa50297cf16?auto=format&fit=crop&w=800&q=80",
-  },
-];
-
 function About() {
   return (
     <>
@@ -84,18 +66,17 @@ function About() {
         </div>
       </section>
 
-      <section className="section section--dark">
+      {restaurant.team.length > 0 && <section className="section section--dark">
         <div className="container">
           <Reveal>
             <SectionTitle
-              eyebrow="Sample Team Profiles"
+              eyebrow="Our Team"
               title="The People Behind the Taste"
-              sub="Example profiles and stock images. The owner will confirm names and provide team photos."
               center
             />
           </Reveal>
           <div className="grid grid--3">
-            {team.map((member, i) => (
+            {restaurant.team.map((member, i) => (
               <Reveal key={member.name} delay={(i % 3) * 100}>
                 <article className="team-card">
                   <div className="team-card__media">
@@ -110,7 +91,7 @@ function About() {
             ))}
           </div>
         </div>
-      </section>
+      </section>}
 
     </>
   );

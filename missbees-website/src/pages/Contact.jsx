@@ -7,6 +7,8 @@ import Reveal from "../components/Reveal";
 import Button from "../components/Button";
 import Icon from "../components/icons";
 import OpeningHours from "../components/OpeningHours";
+import { deliveryArea } from "../data/delivery";
+import { menuPrice } from "../order-api";
 
 const socialIcons = {
   instagram: (
@@ -84,7 +86,7 @@ function Contact() {
               <div className="contact-panel">
                 <div className="contact-panel__glow" aria-hidden="true" />
                 <h2 className="contact-panel__title">How can we help?</h2>
-                <p className="contact-panel__sub">Food delivery covers Maiduguri for a flat ₦1,500 per order. We take catering requests across Nigeria.</p>
+                <p className="contact-panel__sub">Food delivery covers {deliveryArea.name} for a flat {menuPrice(deliveryArea.fee)} per order. We take catering requests across Nigeria.</p>
 
                 <ul className="contact-list">
                   {panelItems.map((item) => (

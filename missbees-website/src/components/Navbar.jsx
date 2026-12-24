@@ -49,7 +49,9 @@ function Navbar() {
   const close = () => setOpen(false);
 
   return (
-    <header className={`nav ${scrolled ? "nav--scrolled" : ""}`}>
+    <header className={`nav ${scrolled ? "nav--scrolled" : ""}`} onBlur={(event) => {
+      if (open && !event.currentTarget.contains(event.relatedTarget)) close();
+    }}>
       <div className="container nav__inner">
         <NavLink to="/" className="nav__brand" onClick={close} aria-label="Missbees home">
           <img className="nav__logo" src="/images/logo.jpg" alt="Missbees logo" />

@@ -8,6 +8,7 @@ import Icon from "../components/icons";
 import { OrderNotice, OrderReceipt, OrderStep } from "../components/OrderUI";
 import menu, { categories } from "../data/menu";
 import { menuPrice } from "../order-api";
+import useDeliveryAvailability from "../useDeliveryAvailability";
 
 const fields = [
   { name: "customerName", label: "Full name", autoComplete: "name", minLength: 2, maxLength: 100 },
@@ -52,7 +53,7 @@ function Delivery() {
   const location = useLocation();
   const navigate = useNavigate();
   const selectedDish = menu.find((item) => item.id === location.state?.dishId);
-  const [config, setConfig] = useState(null);
+  const [config, setConfig] = useDeliveryAvailability();
   const [category, setCategory] = useState(selectedDish?.category || "All");
   const [quantities, setQuantities] = useState(() => {
     const basket = loadBasket();
@@ -77,20 +78,6 @@ function Delivery() {
   }, [selectedDish, location.pathname, location.search, navigate]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    fetch("/api/delivery", { signal: controller.signal, cache: "no-store" })
-      .then((response) => {
-        if (!response.ok) throw new Error();
-        return response.json();
-      })
-      .then(setConfig)
-      .catch(() => {
-        if (!controller.signal.aborted) setConfig({ enabled: false });
-      });
-    return () => controller.abort();
-  }, []);
-
-  useEffect(() => {
     if (receipt) return;
     try {
       sessionStorage.setItem(basketKey, JSON.stringify({ quantities, expiresAt: Date.now() + 2 * 60 * 60 * 1000 }));
@@ -101,6 +88,8 @@ function Delivery() {
 
   const area = config?.areas?.[0];
   const items = menu.filter((item) => quantities[item.id] > 0);
+  const soldOutIds = config?.soldOutIds ?? [];
+  const hasSoldOutItems = items.some(({ id }) => soldOutIds.includes(id));
   const visibleItems = category === "All" ? menu : menu.filter((item) => item.category === category);
   const portions = items.reduce((count, item) => count + quantities[item.id], 0);
   const subtotal = items.reduce((total, item) => total + item.price * quantities[item.id], 0);
@@ -132,6 +121,9 @@ function Delivery() {
         if (response.status >= 400 && response.status < 500) {
           setPending(null);
           if (result.code === "ORDER_ALREADY_SAVED") setRecovering(true);
+          if (result.code === "DELIVERY_AVAILABILITY_CHANGED") {
+            setConfig((previous) => ({ ...previous, ...result.availability }));
+          }
         }
         setError(result.error || "Could not send the order. Please try again.");
         return;
@@ -177,7 +169,7 @@ function Delivery() {
 
   function submit(event) {
     event.preventDefault();
-    if (sendingRef.current || pending || recovering || receipt || !config?.canOrder) return;
+    if (sendingRef.current || pending || recovering || receipt || !config?.canOrder || config.paused || hasSoldOutItems) return;
     if (!items.length || !area) {
       setError("Choose at least one dish to place a delivery order.");
       return;
@@ -232,6 +224,7 @@ function Delivery() {
           {config?.demo && (
             <OrderNotice><strong>Preview only.</strong> Test orders will not be fulfilled.</OrderNotice>
           )}
+          {config?.paused && !receipt && <OrderNotice role="status">Delivery is paused. You can browse the menu or check a previous order.</OrderNotice>}
           {recovering && (
             <div className="order-card order-empty">
               <h2>Check your previous order</h2>
@@ -247,7 +240,7 @@ function Delivery() {
                 {receipt.items.map((item) => <li key={item.id}><span>{item.quantity} × {item.name}</span><strong>{menuPrice(item.unitPrice * item.quantity)}</strong></li>)}
               </ul>
               <p>Delivery fee: {menuPrice(receipt.deliveryFee)}</p>
-              <p>Amount due in person at delivery: <strong>{menuPrice(receipt.total)}</strong></p>
+              <p className="order-receipt__total">Amount due in person at delivery: <strong>{menuPrice(receipt.total)}</strong></p>
               {!receipt.notified && <OrderNotice>Staff notification is pending. Use Retry below to send it again.</OrderNotice>}
             </OrderReceipt>
           )}
@@ -263,17 +256,19 @@ function Delivery() {
                   <div className="order-menu">
                     {visibleItems.map((item) => {
                       const quantity = quantities[item.id] || 0;
+                      const soldOut = soldOutIds.includes(item.id);
                       return (
                         <div className={`order-dish${quantity ? " order-dish--selected" : ""}`} key={item.id}>
                           <img src={item.image} alt="" width="52" height="52" loading="lazy" decoding="async" />
                           <div className="order-dish__info">
-                            <label htmlFor={`quantity-${item.id}`}>{item.name}</label>
-                            <span>{menuPrice(item.price)}</span>
+                              <label htmlFor={`quantity-${item.id}`}>{item.name}</label>
+                              <span>{menuPrice(item.price)}</span>
+                              {soldOut && <span className="order-badge order-badge--neutral">Sold out</span>}
                           </div>
                           <div className="order-quantity">
                             <button type="button" aria-label={`Remove one ${item.name}`} disabled={!quantity} onClick={() => updateQuantity(item.id, quantity - 1)}>−</button>
-                            <input id={`quantity-${item.id}`} type="number" min="0" max="20" value={quantities[item.id] ?? ""} placeholder="0" onChange={(event) => updateQuantity(item.id, event.target.value)} />
-                            <button type="button" aria-label={`Add one ${item.name}`} disabled={quantity >= 20} onClick={() => updateQuantity(item.id, quantity + 1)}>+</button>
+                            <input id={`quantity-${item.id}`} type="number" min="0" max="20" value={quantities[item.id] ?? ""} placeholder="0" disabled={soldOut} onChange={(event) => updateQuantity(item.id, event.target.value)} />
+                            <button type="button" aria-label={`Add one ${item.name}`} disabled={soldOut || quantity >= 20} onClick={() => updateQuantity(item.id, quantity + 1)}>+</button>
                           </div>
                         </div>
                       );
@@ -300,7 +295,19 @@ function Delivery() {
                 <h2>Order summary</h2>
                 {items.length ? (
                   <ul className="order-lines">
-                    {items.map((item) => <li key={item.id}><span>{quantities[item.id]} × {item.name}</span><strong>{menuPrice(item.price * quantities[item.id])}</strong></li>)}
+                    {items.map((item) => (
+                      <li key={item.id}>
+                        <span>
+                          {quantities[item.id]} × {item.name}
+                          {soldOutIds.includes(item.id) && (
+                            <button type="button" className="btn btn--outline order-basket-remove" disabled={Boolean(pending)} onClick={() => updateQuantity(item.id, 0)}>
+                              Remove {item.name}
+                            </button>
+                          )}
+                        </span>
+                        <strong>{menuPrice(item.price * quantities[item.id])}</strong>
+                      </li>
+                    ))}
                   </ul>
                 ) : <p className="order-panel__muted">Your basket is empty. Add a dish to get started.</p>}
                 <dl className="order-totals" aria-live="polite">
@@ -311,11 +318,12 @@ function Delivery() {
                 <p className="order-panel__muted">Pay when your order is delivered.</p>
                 {notice && <OrderNotice role="status">{notice}</OrderNotice>}
                 {error && <OrderNotice tone="error" role="alert">{error}</OrderNotice>}
+                {hasSoldOutItems && <OrderNotice role="status">Remove sold-out dishes from your basket to continue.</OrderNotice>}
                 <div className="order-panel__action">
                   {pending ? (
                     <button type="button" className="btn btn--gold" disabled={sending} onClick={() => sendOrder(pending)}>{sending ? "Sending…" : "Retry Order"}</button>
                   ) : (
-                    <button type="submit" className="btn btn--gold" disabled={!config.canOrder}>{config.demo ? "Place test order" : "Place delivery order"}</button>
+                    <button type="submit" className="btn btn--gold" disabled={!config.canOrder || config.paused || hasSoldOutItems}>{config.demo ? "Place test order" : "Place delivery order"}</button>
                   )}
                   {!config.canOrder && <p className="order-panel__muted">Test submission is unavailable until the order service is configured.</p>}
                 </div>

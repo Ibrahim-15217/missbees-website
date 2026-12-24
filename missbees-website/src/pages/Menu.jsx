@@ -6,9 +6,12 @@ import FilterBar from "../components/FilterBar";
 import FoodCard from "../components/FoodCard";
 import Reveal from "../components/Reveal";
 import Button from "../components/Button";
+import { OrderNotice } from "../components/OrderUI";
+import useDeliveryAvailability from "../useDeliveryAvailability";
 
 function Menu() {
   const [active, setActive] = useState("All");
+  const [delivery] = useDeliveryAvailability();
 
   const items = useMemo(
     () =>
@@ -37,6 +40,7 @@ function Menu() {
           <p className="delivery-menu-link">
             <Button to="/delivery">Order for Delivery</Button>
           </p>
+          {delivery?.paused && <OrderNotice role="status">Delivery is paused. You can still browse the menu.</OrderNotice>}
           <FilterBar
             label="Filter menu by category"
             categories={categories}
@@ -52,7 +56,7 @@ function Menu() {
             <div className="grid grid--3">
               {items.map((item, i) => (
                 <Reveal key={item.id} delay={(i % 3) * 80}>
-                  <FoodCard item={item} orderable />
+                  <FoodCard item={item} orderable paused={delivery?.paused} soldOut={delivery?.soldOutIds?.includes(item.id)} />
                 </Reveal>
               ))}
             </div>

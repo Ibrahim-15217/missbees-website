@@ -1,3 +1,5 @@
+import { deliveryArea } from "./delivery.js";
+
 const restaurant = {
   name: "Missbees",
   tagline: "Taste. Quality. Experience.",
@@ -14,7 +16,8 @@ const restaurant = {
   address: "",
   mapEmbed: "",
   mapDirections: "",
-  deliveryCity: "Maiduguri",
+  deliveryCity: deliveryArea.name,
+  team: [],
   openingHoursConfirmed: false,
   openingHours: [
     { day: "Monday", hours: "10:00 AM – 10:00 PM" },

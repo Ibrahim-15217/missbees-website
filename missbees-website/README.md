@@ -10,8 +10,10 @@ A single-page-application website for Missbees Restaurant & Catering, built with
 
 ## Run Locally
 
+Use Node.js 24. The handover archive contains the source and lockfile. Build it with the commands below; the static `dist` output alone does not run the order APIs.
+
 ```bash
-npm install
+npm ci
 npm run dev      # start dev server at http://localhost:5173
 ```
 
@@ -28,10 +30,11 @@ npm run preview  # preview the production build
 ```
 src/
   components/   UI pieces: Navbar, Footer, Button, FoodCard, ContactForm, Seo, JsonLd, ...
-  pages/        Home, About, Menu, Gallery, FAQ, Contact, NotFound
+  pages/        Home, About, Menu, Delivery, Catering, CateringQuote, Staff, Gallery, FAQ, Contact, NotFound
   data/         All site content (edit these, not the components):
                   restaurant.js  — name, contact, hours, socials, services, catering packages
-                  menu.js        — menu items, categories, prices, images
+                   menu.js        — menu items, categories, prices, images
+                   delivery.js    — the shared Maiduguri delivery area and fee
                   gallery.js     — gallery photos
                   faq.js         — FAQ entries
                   testimonials.js— customer quotes
@@ -66,15 +69,15 @@ Vite serves the API locally, and `api/delivery.js` serves it on Vercel. Set the 
 
 1. Apply `server/catering-schema.sql` after `server/delivery-schema.sql` to the same PostgreSQL database. It adds the catering records and the delivery dispatch and collection fields.
 2. Set `CATERING_MODE=demo` in staging and `ORDER_SITE_URL` to that environment's base URL. Set `STAFF_ACCESS_KEY` to a randomly generated secret of at least 24 characters; use a different secret for each environment. Set `CATERING_FROM_EMAIL` and `CATERING_STAFF_EMAIL` for Resend, or reuse the delivery sender and inbox. Demo routes customer emails to the staff test inbox by default.
-3. Test a standard and a custom request at `/catering`. At `/staff`, sign in with the access key, find requests by reference, phone, status or event date, approve and email an itemized quote or decline, and record delivery dispatch, arrival, and collection. Staff email review links open the corresponding request after sign-in, expire after seven days, and cannot approve or decline a request twice.
-4. Verify that the approved quote link opens `/pay` and shows the total, minimum deposit, and outstanding balance. Payment collection is disabled until the client supplies a provider and the provider's checkout, webhook verification, and confirmation emails are integrated. Keep catering in staging until those features and the deposit balance deadline are agreed and tested.
+3. At `/staff`, find orders by reference, phone, status or event date. Accept deliveries before dispatch, mark arrival and collection, or record a decline or cancellation reason. **Delivery controls** can pause new orders and mark dishes sold out. Use the **Email pending** filter to find delivery or catering emails that need attention.
+4. Test standard and custom requests at `/catering`. Approve and email an itemized quote or decline. Staff email review links expire after seven days. The private `/pay` link shows the total, verified payments, and balance; online checkout is available only in Monnify Sandbox.
 
 Keep the staff key and Resend credentials server-side. Rate-limit public order submissions and staff sign-in requests at the hosting edge for a live rollout.
 
 ### Client demo
 
 1. Use Vercel Preview with sample customer details. Send a general enquiry and confirm it appears in the test inbox.
-2. Place a pay-in-person order, then find it by reference in the Delivery staff view. Mark it dispatched, delivered, and confirm collection for the test order.
+2. Place a pay-in-person order, then find it by reference in the Delivery staff view. Accept it before dispatch, mark it delivered, and confirm collection for the test order.
 3. Submit standard and custom catering requests. Review their date and location, send one itemized quote, and open the customer's private link to demonstrate a deposit and the remaining balance. No funds are collected in this demo.
 4. Before going live, confirm the trading name, contact details, opening hours, menu and fees, and replace example images, testimonials, and content with owner-approved material. Agree on order acceptance, booking and cancellation rules before enabling live services.
 

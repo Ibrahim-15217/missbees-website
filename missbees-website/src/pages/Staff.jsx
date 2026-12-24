@@ -5,6 +5,7 @@ import Seo from "../components/Seo";
 import Icon from "../components/icons";
 import { CopyOrderValue, OrderNotice } from "../components/OrderUI";
 import { quoteItemDescriptionLimit } from "../data/catering";
+import menu from "../data/menu";
 import { money, orderApi } from "../order-api";
 
 const deliveryActions = {
@@ -131,7 +132,7 @@ function QuoteEditor({ order, busy, act }) {
   );
 }
 
-function StaffOrderSummary({ title, description, status, paymentStatus, demo }) {
+function StaffOrderSummary({ title, description, status, paymentStatus, emailPending, demo }) {
   const [label, tone] = statuses[status];
   const paymentBadge = statuses[paymentStatus];
   return (
@@ -140,6 +141,7 @@ function StaffOrderSummary({ title, description, status, paymentStatus, demo }) 
       <span className="staff-order__badges">
         {demo && <span className="order-badge order-badge--neutral">Test</span>}
         <span className={`order-badge order-badge--${tone}`}>{label}</span>
+        {emailPending && <span className="order-badge order-badge--gold">Email pending</span>}
         {paymentBadge && <span className={`order-badge order-badge--${paymentBadge[1]}`}>{paymentBadge[0]}</span>}
       </span>
       <span className="staff-order__chevron" aria-hidden="true" />
@@ -153,6 +155,7 @@ function StaffConfirmation({ decision, onCancel, onConfirm }) {
   const [reason, setReason] = useState("");
   const [title, confirmLabel] = decisions[action];
   const closingDelivery = action === "decline" || action === "cancel";
+  const isDecline = closingDelivery || action === "reject";
   const details = order.order_details;
   const quoteTotal = (values?.items || []).reduce((sum, item) => sum + item.amountKobo, 0);
 
@@ -163,12 +166,15 @@ function StaffConfirmation({ decision, onCancel, onConfirm }) {
   }, []);
 
   return (
-    <dialog ref={ref} className="staff-confirmation" aria-labelledby="staff-confirmation-title" onCancel={(event) => {
+    <dialog ref={ref} className={`staff-confirmation${isDecline ? " staff-confirmation--warning" : ""}`} aria-labelledby="staff-confirmation-title" onCancel={(event) => {
       event.preventDefault();
       onCancel();
     }}>
-      <h2 id="staff-confirmation-title">{title}</h2>
-      <p><strong>Customer:</strong> {details.customerName}{details.eventDate ? ` · Event on ${details.eventDate} at ${details.eventTime} WAT` : ""}</p>
+      <header className="staff-confirmation__header">
+        <span className="order-emblem" aria-hidden="true"><Icon name="briefcase" /></span>
+        <div><p className="order-kicker">Confirm staff action</p><h2 id="staff-confirmation-title">{title}</h2></div>
+      </header>
+      <p className="staff-confirmation__customer"><strong>Customer:</strong> {details.customerName}{details.eventDate ? ` · Event on ${details.eventDate} at ${details.eventTime} WAT` : ""}</p>
       {action === "approve" && (
         <>
           <ul className="order-lines order-lines--light">
@@ -197,7 +203,7 @@ function StaffConfirmation({ decision, onCancel, onConfirm }) {
             <span className="order-muted">Record the reason and contact the customer to let them know.</span>
           </label>
         )}
-        <div className="staff-buttons">
+        <div className="staff-buttons staff-confirmation__actions">
           <button type="button" className="btn btn--outline" onClick={onCancel}>Go Back</button>
           <button type="submit" className="btn btn--primary" disabled={closingDelivery && reason.trim().length < 2}>{confirmLabel}</button>
         </div>
@@ -252,10 +258,11 @@ function CateringCard({ order, active, busy, act, getQuoteLink }) {
   const balance = Math.max(0, (order.quote?.totalKobo ?? 0) - paid);
   const paymentStatus = order.quote && (balance === 0 ? "paidInFull" : paid > 0 ? "partial" : "unpaid");
   const payments = order.payment_history ?? [];
+  const emailPending = !order.staff_notified_at || !order.acknowledged_at || (order.status !== "pending" && !order.decision_notified_at);
   const run = (action, data) => act("catering", order.reference, action, data);
   return (
     <details className="order-card staff-order" open={active ? true : undefined}>
-      <StaffOrderSummary title={details.eventType} description={`${details.eventDate} · ${details.eventTime} WAT · ${details.city}, ${details.state}`} status={order.status} paymentStatus={paymentStatus} demo={details.demo} />
+      <StaffOrderSummary title={details.eventType} description={`${details.eventDate} · ${details.eventTime} WAT · ${details.city}, ${details.state}`} status={order.status} paymentStatus={paymentStatus} emailPending={emailPending} demo={details.demo} />
       <div className="staff-order__body">
         <dl className="order-facts">
           <div><dt>Booking</dt><dd>{details.kind === "custom" ? "Custom" : "Standard"} catering · {details.guests} guests</dd></div>
@@ -312,7 +319,7 @@ function DeliveryCard({ order, busy, act }) {
   const canCancel = status === "accepted" || status === "dispatched";
   return (
     <details className="order-card staff-order">
-      <StaffOrderSummary title={details.customerName} description={details.area.name} status={order.paid_at ? "collected" : order.delivery_status} demo={details.demo} />
+      <StaffOrderSummary title={details.customerName} description={details.area.name} status={order.paid_at ? "collected" : status} emailPending={!closed && !order.staff_notified_at} demo={details.demo} />
       <div className="staff-order__body">
         <dl className="order-facts">
           <div><dt>Reference</dt><dd className="order-reference">{order.reference}</dd></div>
@@ -334,6 +341,30 @@ function DeliveryCard({ order, busy, act }) {
           {canCancel && <button className="btn btn--outline" type="button" disabled={busy} onClick={() => act("delivery", order.reference, "cancel")}>Cancel delivery</button>}
           {!closed && !order.staff_notified_at && <button className="btn btn--outline" type="button" disabled={busy} onClick={() => act("delivery", order.reference, "retry-email")}>Retry Staff Email</button>}
         </div>
+      </div>
+    </details>
+  );
+}
+
+function DeliveryControls({ settings, busy, save }) {
+  return (
+    <details className="order-card order-card--padded staff-delivery-controls">
+      <summary><strong>Delivery controls</strong> <span className={`order-badge order-badge--${settings.paused ? "gold" : "success"}`}>{settings.paused ? "Paused" : "Open for orders"}</span></summary>
+      <div className="order-stack">
+        <p className="order-muted">Pausing blocks new orders. Staff can still manage orders already received.</p>
+        <button type="button" className="btn btn--outline order-self-start" disabled={busy} onClick={() => save({ action: "set-paused", paused: !settings.paused })}>
+          {settings.paused ? "Resume delivery" : "Pause delivery"}
+        </button>
+        <fieldset className="staff-availability" disabled={busy}>
+          <legend>Sold-out dishes</legend>
+          <p className="order-muted">Check a dish to stop accepting it for delivery.</p>
+          {menu.map(({ id, name }) => (
+            <label key={id} className="order-choice order-choice--small">
+              <input type="checkbox" checked={settings.soldOutIds.includes(id)} onChange={(event) => save({ action: "set-sold-out", id, soldOut: event.target.checked })} />
+              {name}
+            </label>
+          ))}
+        </fieldset>
       </div>
     </details>
   );
@@ -396,6 +427,14 @@ function Staff() {
         ? "Saved. One or more emails still need to be sent."
         : "Saved.");
       await load(key, applied, review);
+    });
+  }
+
+  function saveDeliverySettings(values) {
+    run(async () => {
+      await orderApi("staff", { headers: headers(key), data: { kind: "delivery-settings", ...values } });
+      await load(key, applied, review);
+      setMessage("Delivery availability updated.");
     });
   }
 
@@ -476,10 +515,10 @@ function Staff() {
               {error && <OrderNotice tone="error" role="alert">{error}</OrderNotice>}
               {message && <OrderNotice tone="success" role="status">{message}</OrderNotice>}
               {review && <OrderNotice><div className="staff-toolbar"><span>Opened from a catering review email.</span><button className="btn btn--outline" type="button" disabled={busy} onClick={clearReview}>Close Email Review Link</button></div></OrderNotice>}
-              <dl className="staff-stats">
+              <dl className="staff-stats" aria-live="polite">
                 <div className="order-card"><dt>Catering awaiting review</dt><dd>{data.totals.pending_catering}</dd></div>
-                <div className="order-card"><dt>Deliveries in progress</dt><dd>{data.totals.active_delivery}</dd></div>
-                <div className="order-card"><dt>Delivered, unpaid</dt><dd>{data.totals.unpaid_delivery}</dd></div>
+                <div className="order-card"><dt>Deliveries awaiting acceptance</dt><dd>{data.totals.received_delivery}</dd></div>
+                <div className="order-card"><dt>Orders with emails pending</dt><dd>{Number(data.totals.email_pending_delivery ?? 0) + Number(data.totals.email_pending_catering ?? 0)}</dd></div>
               </dl>
               <p className="order-muted">Last updated: {dateTime.format(refreshed)} WAT</p>
               <div className="staff-switch" role="group" aria-label="Dashboard view">
@@ -502,6 +541,7 @@ function Staff() {
                       <option value="pending">Awaiting review</option>
                       <option value="approved">Approved</option>
                       <option value="rejected">Declined</option>
+                      <option value="email-pending">Email pending</option>
                     </select>
                   ) : (
                     <select id="staff-order-status" className="form-control" value={filters.deliveryStatus} onChange={(event) => updateFilter("deliveryStatus", event.target.value)}>
@@ -514,6 +554,7 @@ function Staff() {
                       <option value="collected">Payment collected</option>
                       <option value="declined">Declined</option>
                       <option value="cancelled">Cancelled</option>
+                      <option value="email-pending">Email pending</option>
                     </select>
                   )}
                 </div>
@@ -547,9 +588,11 @@ function Staff() {
                 performAction(decision.kind, decision.order.reference, decision.action, values);
               }} />}
               <section id="staff-delivery" className="staff-workspace" hidden={view !== "delivery"} aria-busy={busy}>
+                {data.deliveryAvailability && <DeliveryControls settings={data.deliveryAvailability} busy={busy} save={saveDeliverySettings} />}
                 <div className="order-card order-card--padded">
                   <h2>Latest delivery orders</h2>
                   <p className="order-muted">Track dispatch, delivery, and payment collected in person.</p>
+                  <p className="order-muted">{data.totals.active_delivery} active · {data.totals.unpaid_delivery} delivered and unpaid</p>
                 </div>
                 {!data.delivery.length && <OrderNotice>No delivery orders yet.</OrderNotice>}
                 {data.delivery.map((order) => <DeliveryCard key={order.reference} order={order} busy={busy} act={act} />)}

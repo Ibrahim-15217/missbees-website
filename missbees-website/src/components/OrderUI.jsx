@@ -49,15 +49,19 @@ export function OrderReceipt({ title, reference, children }) {
 
   return (
     <div className="order-card order-receipt">
-      <span className="order-emblem"><Icon name="quality" /></span>
-      <p className="order-kicker">Missbees · Confirmation</p>
-      <h2 ref={heading} tabIndex={-1}>{title}</h2>
+      <div className="order-receipt__header">
+        <span className="order-emblem" aria-hidden="true"><Icon name="quality" /></span>
+        <div>
+          <p className="order-kicker">Missbees · Request received</p>
+          <h2 ref={heading} tabIndex={-1}>{title}</h2>
+        </div>
+      </div>
       <div className="order-receipt__reference">
         <span>Reference number</span>
         <strong className="order-reference">{reference}</strong>
         <CopyOrderValue value={reference} label="Copy Reference" />
       </div>
-      {children}
+      <div className="order-receipt__details">{children}</div>
     </div>
   );
 }

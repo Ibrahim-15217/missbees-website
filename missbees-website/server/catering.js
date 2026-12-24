@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import menu from "../src/data/menu.js";
 import { eventTypes, quoteItemDescriptionLimit, selectionGroups, states } from "../src/data/catering.js";
-import { notifyDeliveryStaff } from "./delivery.js";
+import { deliveryAvailability, notifyDeliveryStaff, updateDeliveryAvailability } from "./delivery.js";
 import { monnifyEnabled } from "./monnify.js";
 import { brandedEmail, emailMoney } from "./email-template.js";
 import { getDatabase, orderEndpoint, phoneNumber, readOrder, RequestError, sendOrderEmail, text, uuid } from "./orders.js";
@@ -262,9 +262,12 @@ const cateringColumns = `c.reference, c.created_at, c.order_details, c.status, c
   ) ORDER BY verified_at DESC, provider_reference)
   FROM catering_payments WHERE order_reference = c.reference), '[]'::jsonb) AS payment_history`;
 const pageSize = 20;
-const cateringStatuses = ["", "pending", "approved", "rejected"];
-const deliveryStatuses = ["", "active", "received", "accepted", "dispatched", "unpaid", "collected", "declined", "cancelled"];
+const cateringStatuses = ["", "pending", "approved", "rejected", "email-pending"];
+const deliveryStatuses = ["", "active", "received", "accepted", "dispatched", "unpaid", "collected", "declined", "cancelled", "email-pending"];
 const activeDeliveryStatuses = ["received", "accepted", "dispatched"];
+const cateringEmailPending = `(staff_notified_at IS NULL OR acknowledged_at IS NULL
+  OR (status <> 'pending' AND decision_notified_at IS NULL))`;
+const deliveryEmailPending = "(staff_notified_at IS NULL AND delivery_status NOT IN ('declined', 'cancelled'))";
 const deliveryTransitions = {
   accept: [["received"], "accepted"],
   decline: [["received"], "declined"],
@@ -286,12 +289,13 @@ async function staffOrders(db, params, reviewedOrder) {
     throw new RequestError(400, "Check your order filters and try again.");
   }
   const phone = /^[+\d ()-]+$/.test(search) ? search.replace(/\D/g, "") : "";
-  const [catering, delivery, totals] = await Promise.all([
+  const [catering, delivery, totals, availability] = await Promise.all([
     db.query(
       `SELECT ${cateringColumns}, COUNT(*) OVER() AS result_count
        FROM catering_orders c
        WHERE reference = $2 OR (
-         ($1::date IS NULL OR event_date = $1::date) AND ($3 = '' OR status = $3)
+          ($1::date IS NULL OR event_date = $1::date)
+          AND ($3 = '' OR status = $3 OR ($3 = 'email-pending' AND ${cateringEmailPending}))
          AND ($4 = '' OR strpos(reference::text, $4) > 0 OR strpos(lower(order_details->>'customerName'), $4) > 0
               OR ($5 <> '' AND strpos(regexp_replace(order_details->>'phone', '[^0-9]', '', 'g'), $5) > 0))
        )
@@ -307,8 +311,9 @@ async function staffOrders(db, params, reviewedOrder) {
               accepted_at, delivery_status_changed_at, delivery_status_reason,
               COUNT(*) OVER() AS result_count
        FROM delivery_orders
-       WHERE ($1 = '' OR delivery_status = $1
+        WHERE ($1 = '' OR delivery_status = $1
                OR ($1 = 'active' AND delivery_status = ANY($6::text[]))
+               OR ($1 = 'email-pending' AND ${deliveryEmailPending})
                OR ($1 = 'unpaid' AND delivery_status = 'delivered' AND paid_at IS NULL)
                OR ($1 = 'collected' AND paid_at IS NOT NULL))
          AND ($2 = '' OR strpos(reference::text, $2) > 0 OR strpos(lower(order_details->>'customerName'), $2) > 0
@@ -319,13 +324,17 @@ async function staffOrders(db, params, reviewedOrder) {
     ),
     db.query(
       `SELECT
-         (SELECT COUNT(*) FROM catering_orders WHERE status = 'pending') AS pending_catering,
+          (SELECT COUNT(*) FROM catering_orders WHERE status = 'pending') AS pending_catering,
+          (SELECT COUNT(*) FROM catering_orders WHERE ${cateringEmailPending}) AS email_pending_catering,
+          (SELECT COUNT(*) FROM delivery_orders WHERE delivery_status = 'received') AS received_delivery,
+          (SELECT COUNT(*) FROM delivery_orders WHERE ${deliveryEmailPending}) AS email_pending_delivery,
          (SELECT COUNT(*) FROM delivery_orders WHERE delivery_status = ANY($3::text[])) AS active_delivery,
          (SELECT COUNT(*) FROM delivery_orders WHERE delivery_status = 'delivered' AND paid_at IS NULL) AS unpaid_delivery,
          (SELECT COUNT(*) FROM catering_orders WHERE status = 'approved' AND
           event_date = COALESCE($1::date, (SELECT event_date FROM catering_orders WHERE reference = $2))) AS approved_date`,
       [date, reviewedOrder, activeDeliveryStatuses],
     ),
+    deliveryAvailability(db),
   ]);
   return {
     catering: catering.rows,
@@ -333,6 +342,7 @@ async function staffOrders(db, params, reviewedOrder) {
     reviewedOrder,
     pageSize,
     totals: totals.rows[0],
+    deliveryAvailability: availability,
   };
 }
 
@@ -377,6 +387,10 @@ export function createStaffHandler(env = process.env, database, sendEmail = send
 
     // A full quote can contain 25 descriptions with multibyte or JSON-escaped characters.
     const input = await readOrder(req, 48 * 1024);
+    if (input.kind === "delivery-settings" && !reviewedOrder) {
+      await updateDeliveryAvailability(db, input);
+      return { saved: true };
+    }
     const { reference, action } = input;
     if (typeof reference !== "string" || !uuid.test(reference) || (reviewedOrder && reviewedOrder !== reference)) {
       throw new RequestError(400, "The order reference is invalid.");

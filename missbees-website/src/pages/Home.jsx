@@ -2,9 +2,9 @@ import { Link } from "react-router-dom";
 import restaurant from "../data/restaurant";
 import menuItems from "../data/menu";
 import galleryItems from "../data/gallery";
-import testimonials from "../data/testimonials";
-import { upcomingEvents, newsItems } from "../data/events";
-import { nigeriaToday } from "../data/catering";
+import { deliveryArea } from "../data/delivery";
+import { menuPrice } from "../order-api";
+import useDeliveryAvailability from "../useDeliveryAvailability";
 import Button from "../components/Button";
 import SectionTitle from "../components/SectionTitle";
 import FoodCard from "../components/FoodCard";
@@ -16,12 +16,10 @@ import Seo from "../components/Seo";
 
 const heroBg =
   "https://images.unsplash.com/photo-1414235077428-338989a2e8c0?auto=format&fit=crop&w=1800&q=80";
-const eventMonth = new Intl.DateTimeFormat("en-NG", { month: "short", timeZone: "UTC" });
-
 function Home() {
-  const featured = menuItems.filter((m) => m.featured).slice(0, 6);
+  const [delivery] = useDeliveryAvailability();
+  const featured = menuItems.filter((m) => m.featured).slice(0, 3);
   const preview = galleryItems.slice(0, 6);
-  const futureEvents = upcomingEvents.filter(({ date }) => date >= nigeriaToday());
 
   return (
     <>
@@ -42,7 +40,8 @@ function Home() {
               <br />
               Catering for your celebration.
             </h1>
-            <p className="hero__sub">Order food for delivery in Maiduguri, or request a catering quote for an event anywhere in Nigeria.</p>
+            <p className="hero__sub">Food delivery in {deliveryArea.name} for {menuPrice(deliveryArea.fee)} per order. Pay on delivery, or request a catering quote for your event.</p>
+            {delivery?.paused && <p className="hero__sub">Delivery is paused. You can still browse the menu.</p>}
             <div className="hero__cta">
               <Button to="/delivery" variant="gold" size="lg">
                 Order Food
@@ -55,31 +54,6 @@ function Home() {
         </div>
       </section>
 
-      {/* INTRODUCTION */}
-      <section className="section section--cream">
-        <div className="container">
-          <div className="story-grid">
-            <Reveal className="story-grid__media">
-              <img
-                src="https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1000&q=80"
-                alt="Sample restaurant interior"
-                loading="lazy"
-              />
-            </Reveal>
-            <Reveal delay={120}>
-              <span className="section-eyebrow">About Our Restaurant</span>
-              <h2 className="section-title">Passion on every plate</h2>
-              <p className="section-sub">{restaurant.about}</p>
-              <div style={{ marginTop: "1.8rem" }}>
-                <Button to="/about" variant="primary" size="lg">
-                  Read More
-                </Button>
-              </div>
-            </Reveal>
-          </div>
-        </div>
-      </section>
-
       {/* FEATURED DISHES */}
       <section className="section section--white">
         <div className="container">
@@ -87,14 +61,14 @@ function Home() {
             <SectionTitle
               eyebrow="From Our Kitchen"
               title="Featured Dishes"
-              sub="Handpicked favourites our guests come back for again and again."
+              sub="Browse prices and add a dish straight to your delivery basket."
               center
             />
           </Reveal>
           <div className="grid grid--3">
             {featured.map((item, i) => (
               <Reveal key={item.id} delay={(i % 3) * 100}>
-                <FoodCard item={item} />
+                <FoodCard item={item} orderable paused={delivery?.paused} soldOut={delivery?.soldOutIds?.includes(item.id)} />
               </Reveal>
             ))}
           </div>
@@ -203,95 +177,19 @@ function Home() {
         </div>
       </section>
 
-      {/* TESTIMONIALS */}
-      <section className="section section--dark">
-        <div className="container">
-          <Reveal>
-            <SectionTitle
-              eyebrow="Preview Content"
-              title="Sample Guest Feedback"
-              sub="Example testimonials for the demo. Owner-approved reviews will replace these."
-              center
-            />
-          </Reveal>
-          <div className="grid grid--3">
-            {testimonials.slice(0, 3).map((t, i) => (
-              <Reveal key={t.name} delay={(i % 3) * 100}>
-                <blockquote className="quote" style={{ background: "var(--color-panel)" }}>
-                  <p className="quote__text" style={{ color: "var(--color-warm-white)" }}>
-                    {t.text}
-                  </p>
-                  <footer className="quote__author" style={{ color: "var(--color-muted-dark)" }}>
-                    {t.name} <span>{t.event}</span>
-                  </footer>
-                </blockquote>
-              </Reveal>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* EVENTS & NEWS */}
-      <section className="section section--white">
-        <div className="container">
-          <Reveal>
-            <SectionTitle
-              eyebrow="What's Happening"
-              title="Events & News"
-              sub="Example updates shown for the demo."
-              center
-            />
-          </Reveal>
-          <div className={futureEvents.length ? "events-grid" : undefined}>
-            {futureEvents.length > 0 && <div>
-              <h3 className="events-col-title">Upcoming Events</h3>
-              {futureEvents.map((ev, i) => (
-                <Reveal key={ev.id} delay={i * 100}>
-                  <article className="event-card">
-                    <div className="event-card__date" aria-hidden="true">
-                      <span className="event-card__day">{ev.date.slice(-2)}</span>
-                      <span className="event-card__month">{eventMonth.format(new Date(`${ev.date}T00:00:00Z`))}</span>
-                    </div>
-                    <div className="event-card__body">
-                      <h4 className="event-card__title">{ev.title}</h4>
-                      <p className="event-card__meta">{ev.location} &middot; <time dateTime={ev.date}>{ev.date}</time> &middot; {ev.time}</p>
-                      <p className="event-card__text">{ev.text}</p>
-                    </div>
-                  </article>
-                </Reveal>
-              ))}
-            </div>}
-
-            <div>
-              <h3 className="events-col-title">Latest Updates</h3>
-              {newsItems.map((n, i) => (
-                <Reveal key={n.id} delay={i * 100}>
-                  <article className="news-item">
-                    <span className="news-item__date">{n.date}</span>
-                    <h4 className="news-item__title">{n.title}</h4>
-                    <p className="news-item__text">{n.text}</p>
-                  </article>
-                </Reveal>
-              ))}
-            </div>
-          </div>
-        </div>
-      </section>
-
       {/* OPENING HOURS + LOCATION */}
       <section className="section section--cream">
         <div className="container">
           <div className="split">
-            <Reveal>
+            {restaurant.openingHoursConfirmed && <Reveal>
               <SectionTitle
                 eyebrow="Visit Us"
-                title={restaurant.openingHoursConfirmed ? "Opening Hours" : "Sample Opening Hours"}
-                sub={restaurant.openingHoursConfirmed ? undefined : "Hours are awaiting confirmation from the restaurant."}
+                title="Opening Hours"
               />
               <div className="hours" style={{ maxWidth: "none", background: "var(--color-bg-dark)", borderRadius: "var(--radius)", padding: "1.6rem 1.8rem" }}>
                 <OpeningHours compact />
               </div>
-            </Reveal>
+            </Reveal>}
             <Reveal delay={120}>
               <SectionTitle
                 eyebrow="Find Us"

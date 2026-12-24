@@ -1,10 +1,31 @@
 import { randomUUID } from "node:crypto";
+import { deliveryArea } from "../src/data/delivery.js";
 import menu from "../src/data/menu.js";
 import { brandedEmail, emailMoney } from "./email-template.js";
 import { getDatabase, phoneNumber, readOrder, RequestError, sendOrderEmail, text, uuid } from "./orders.js";
 
-const maiduguri = { id: "maiduguri", name: "Maiduguri", fee: 1500 };
 const menuById = new Map(menu.map((item) => [item.id, item]));
+
+export async function deliveryAvailability(db) {
+  const { rows: [settings] } = await db.query("SELECT paused, sold_out_ids FROM delivery_settings WHERE singleton");
+  return { paused: settings.paused, soldOutIds: settings.sold_out_ids };
+}
+
+export async function updateDeliveryAvailability(db, { action, paused, id, soldOut }) {
+  if (action === "set-paused" && typeof paused === "boolean") {
+    await db.query("UPDATE delivery_settings SET paused = $1 WHERE singleton", [paused]);
+  } else if (action === "set-sold-out" && menuById.has(id) && typeof soldOut === "boolean") {
+    await db.query(
+      `UPDATE delivery_settings SET sold_out_ids = CASE
+         WHEN NOT $2 THEN array_remove(sold_out_ids, $1)
+         WHEN $1 = ANY(sold_out_ids) THEN sold_out_ids
+         ELSE array_append(sold_out_ids, $1) END WHERE singleton`,
+      [id, soldOut],
+    );
+  } else {
+    throw new RequestError(400, "Choose a valid delivery availability setting.");
+  }
+}
 
 function deliveryConfig(env) {
   const demo = env.DELIVERY_MODE === "demo" && env.VERCEL_ENV !== "production";
@@ -17,7 +38,7 @@ function deliveryConfig(env) {
     enabled: demo || canOrder,
     demo,
     canOrder,
-    areas: [maiduguri],
+    areas: [deliveryArea],
   };
 }
 
@@ -111,7 +132,10 @@ export function createDeliveryHandler(env = process.env, database, sendEmail = n
         return json(405, { error: "Method not allowed." });
       }
       const config = deliveryConfig(env);
-      if (req.method === "GET") return json(200, config);
+      if (req.method === "GET") {
+        const availability = config.canOrder ? await deliveryAvailability(database ?? getDatabase(env)) : {};
+        return json(200, { ...config, ...availability });
+      }
       if (!config.canOrder) return json(503, { error: "Delivery orders are currently unavailable." });
 
       const input = await readOrder(req);
@@ -128,14 +152,25 @@ export function createDeliveryHandler(env = process.env, database, sendEmail = n
         if (!saved) {
           const order = priceOrder(input, config);
           const { rows } = await db.query(
-            `INSERT INTO delivery_orders (reference, request_id, order_details)
-             VALUES ($1, $2, $3)
+            `WITH settings AS (
+               SELECT paused, sold_out_ids FROM delivery_settings WHERE singleton FOR SHARE
+             )
+             INSERT INTO delivery_orders (reference, request_id, order_details)
+             SELECT $1, $2, $3::jsonb FROM settings WHERE NOT paused AND NOT (sold_out_ids && $4::int[])
              ON CONFLICT (request_id) DO NOTHING
              RETURNING reference, order_details, staff_notified_at`,
-            [randomUUID(), input.requestId, JSON.stringify(order)],
+            [randomUUID(), input.requestId, JSON.stringify(order), order.items.map(({ id }) => id)],
           );
           [saved] = rows;
           if (!saved) ({ rows: [saved] } = await db.query(lookup, [input.requestId]));
+          if (!saved) {
+            const availability = await deliveryAvailability(db);
+            return json(409, {
+              error: availability.paused ? "Delivery is paused. Please try again later." : "Menu availability changed. Check your basket before trying again.",
+              code: "DELIVERY_AVAILABILITY_CHANGED",
+              availability,
+            });
+          }
         }
         if (!matchesOrder(input, saved.order_details)) {
           return json(409, {
