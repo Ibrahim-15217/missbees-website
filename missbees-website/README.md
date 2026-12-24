@@ -57,7 +57,7 @@ For live enquiries, set `CONTACT_MODE=live`, `CONTACT_INBOX` to an inbox the res
 
 ## Food Delivery
 
-Visit `/delivery` or choose **Order for Delivery** on the Menu page. The checkout is available only within Maiduguri and records payment as due in person.
+Visit `/delivery` or choose **Order Food** on the Menu page. Delivery covers Maiduguri, and payment is due in person. Preview also offers test pickup with no delivery fee: customers request a future date and time in WAT, and staff confirm arrangements separately. The pickup address and hours are placeholders; live pickup stays disabled until those details are approved.
 
 1. Apply `server/delivery-schema.sql` to a PostgreSQL database and set its connection string as `DATABASE_URL`. Use a separate database for staging.
 2. Set `DELIVERY_MODE=demo`. Delivery has a flat ₦1,500 fee across Maiduguri. Set `RESEND_API_KEY`, `DELIVERY_FROM_EMAIL` (a verified Resend sender), and `DELIVERY_STAFF_EMAIL` (a test inbox for staging) to submit test orders and receive staff emails. Without those settings, the demo shows the checkout but cannot submit an order.
@@ -69,7 +69,7 @@ Vite serves the API locally, and `api/delivery.js` serves it on Vercel. Set the 
 
 1. Apply `server/catering-schema.sql` after `server/delivery-schema.sql` to the same PostgreSQL database. It adds the catering records and the delivery dispatch and collection fields.
 2. Set `CATERING_MODE=demo` in staging and `ORDER_SITE_URL` to that environment's base URL. Set `STAFF_ACCESS_KEY` to a randomly generated secret of at least 24 characters; use a different secret for each environment. Set `CATERING_FROM_EMAIL` and `CATERING_STAFF_EMAIL` for Resend, or reuse the delivery sender and inbox. Demo routes customer emails to the staff test inbox by default.
-3. At `/staff`, find orders by reference, phone, status or event date. Accept deliveries before dispatch, mark arrival and collection, or record a decline or cancellation reason. **Delivery controls** can pause new orders and mark dishes sold out. Use the **Email pending** filter to find delivery or catering emails that need attention.
+3. At `/staff`, find orders by reference, phone, status or event date. Under **Delivery & pickup**, accept orders, then dispatch deliveries or mark pickup orders ready and picked up. Record payment separately after handover. **Order availability** can pause new food orders and mark dishes sold out. Use the **Email pending** filter to find food or catering emails that need attention.
 4. Test standard and custom requests at `/catering`. Approve and email an itemized quote or decline. Staff email review links expire after seven days. The private `/pay` link shows the total, verified payments, and balance; online checkout is available only in Monnify Sandbox.
 
 Keep the staff key and Resend credentials server-side. Rate-limit public order submissions and staff sign-in requests at the hosting edge for a live rollout.

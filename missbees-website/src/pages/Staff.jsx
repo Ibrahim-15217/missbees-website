@@ -13,6 +13,8 @@ const deliveryActions = {
   accepted: ["dispatch", "Mark dispatched"],
   dispatched: ["deliver", "Mark delivered"],
   delivered: ["collect", "Record payment collected"],
+  ready: ["pickup", "Mark picked up"],
+  picked_up: ["collect", "Record payment collected"],
 };
 
 const statuses = {
@@ -24,6 +26,8 @@ const statuses = {
   declined: ["Declined", "neutral"],
   cancelled: ["Cancelled", "neutral"],
   dispatched: ["Dispatched", "gold"],
+  ready: ["Ready for pickup", "gold"],
+  picked_up: ["Picked up", "success"],
   delivered: ["Delivered", "success"],
   collected: ["Payment collected", "success"],
   unpaid: ["Unpaid", "neutral"],
@@ -31,7 +35,7 @@ const statuses = {
   paidInFull: ["Paid in full", "success"],
 };
 
-const initialFilters = { search: "", date: "", cateringStatus: "", deliveryStatus: "", cateringPage: 1, deliveryPage: 1 };
+const initialFilters = { search: "", date: "", cateringStatus: "", deliveryStatus: "", fulfillment: "", cateringPage: 1, deliveryPage: 1 };
 const dateTime = new Intl.DateTimeFormat("en-NG", {
   dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Lagos",
 });
@@ -152,11 +156,14 @@ function StaffOrderSummary({ title, description, status, paymentStatus, emailPen
 function StaffConfirmation({ decision, onCancel, onConfirm }) {
   const ref = useRef(null);
   const { order, action, values } = decision;
+  const details = order.order_details;
   const [reason, setReason] = useState("");
-  const [title, confirmLabel] = decisions[action];
+  const [deliveryTitle, deliveryLabel] = decisions[action];
+  const pickup = details.fulfillment === "pickup";
+  const title = pickup ? deliveryTitle.replace("delivery", "pickup") : deliveryTitle;
+  const confirmLabel = pickup ? deliveryLabel.replace("Delivery", "Pickup") : deliveryLabel;
   const closingDelivery = action === "decline" || action === "cancel";
   const isDecline = closingDelivery || action === "reject";
-  const details = order.order_details;
   const quoteTotal = (values?.items || []).reduce((sum, item) => sum + item.amountKobo, 0);
 
   useEffect(() => {
@@ -184,12 +191,16 @@ function StaffConfirmation({ decision, onCancel, onConfirm }) {
         </>
       )}
       {action === "reject" && <p>The customer will be notified by email.{values?.reason ? ` Reason: ${values.reason}` : ""}</p>}
-      {action === "accept" && <p>Confirm availability, the address, and a delivery estimate with the customer before preparing the order.</p>}
+      {action === "accept" && <p>{pickup
+        ? `Confirm the pickup location and requested time (${details.pickupDate} at ${details.pickupTime} WAT) with the customer before preparing the order.`
+        : "Confirm availability, the address, and a delivery estimate with the customer before preparing the order."}</p>}
       {action === "collect" && (
         <>
           <p className="order-reference"><strong>Order reference:</strong> {order.reference}</p>
           <p><strong>Amount to record:</strong> {money(details.total * 100)}</p>
-          <p>Has the rider or cashier confirmed that this amount was collected in person? If not, go back and leave the order marked as unpaid.</p>
+          <p>{pickup
+            ? "Has the cashier confirmed that this amount was paid on pickup? If not, go back and leave the order marked as unpaid."
+            : "Has the rider or cashier confirmed that this amount was collected in person? If not, go back and leave the order marked as unpaid."}</p>
         </>
       )}
       <form className="order-stack" onSubmit={(event) => {
@@ -313,22 +324,36 @@ function CateringCard({ order, active, busy, act, getQuoteLink }) {
 
 function DeliveryCard({ order, busy, act }) {
   const details = order.order_details;
+  const pickup = details.fulfillment === "pickup";
   const status = order.delivery_status;
-  const [action, label] = deliveryActions[status] ?? [];
+  const [action, label] = pickup && status === "accepted" ? ["ready", "Mark ready for pickup"] : deliveryActions[status] ?? [];
   const closed = status === "declined" || status === "cancelled";
-  const canCancel = status === "accepted" || status === "dispatched";
+  const canCancel = status === "accepted" || status === "dispatched" || status === "ready";
   return (
     <details className="order-card staff-order">
-      <StaffOrderSummary title={details.customerName} description={details.area.name} status={order.paid_at ? "collected" : status} emailPending={!closed && !order.staff_notified_at} demo={details.demo} />
+      <StaffOrderSummary
+        title={details.customerName}
+        description={pickup ? `Pickup · ${details.pickupDate} at ${details.pickupTime} WAT` : `Delivery · ${details.area.name}`}
+        status={!pickup && order.paid_at ? "collected" : status}
+        paymentStatus={pickup && order.paid_at ? "collected" : undefined}
+        emailPending={!closed && !order.staff_notified_at} demo={details.demo}
+      />
       <div className="staff-order__body">
         <dl className="order-facts">
           <div><dt>Reference</dt><dd className="order-reference">{order.reference}</dd></div>
-          <div><dt>Address and phone</dt><dd>{details.address} · <a href={`tel:${details.phone}`}>{details.phone}</a></dd></div>
+          {pickup ? (
+            <>
+              <div><dt>Requested pickup</dt><dd>{details.pickupDate} at {details.pickupTime} WAT</dd></div>
+              <div><dt>Pickup location</dt><dd>{details.pickupLocation}</dd></div>
+              <div><dt>Customer phone</dt><dd><a href={`tel:${details.phone}`}>{details.phone}</a></dd></div>
+            </>
+          ) : <div><dt>Address and phone</dt><dd>{details.address} · <a href={`tel:${details.phone}`}>{details.phone}</a></dd></div>}
           <div><dt>Order received</dt><dd>{dateTime.format(new Date(order.created_at))} WAT</dd></div>
           {order.accepted_at && <div><dt>Accepted</dt><dd>{dateTime.format(new Date(order.accepted_at))} WAT</dd></div>}
           {closed && <div><dt>{statuses[status][0]}</dt><dd>{dateTime.format(new Date(order.delivery_status_changed_at))} WAT · {order.delivery_status_reason}</dd></div>}
         </dl>
         {details.notes && <p><strong>Instructions:</strong> {details.notes}</p>}
+        {status === "ready" && <p className="order-muted">Contact the customer to let them know the order is ready.</p>}
         <ul className="order-lines order-lines--light">
           {details.items.map((item) => <li key={item.id}>{item.quantity} × {item.name}</li>)}
         </ul>
@@ -336,9 +361,9 @@ function DeliveryCard({ order, busy, act }) {
           ? <p>No payment due.</p>
           : <p><strong>{order.paid_at ? "Collected" : "Collect in person"}:</strong> {money(details.total * 100)}</p>}
         <div className="staff-buttons">
-          {action && !order.paid_at && <button className="btn btn--primary" type="button" disabled={busy} onClick={() => act("delivery", order.reference, action)}>{label}</button>}
-          {status === "received" && <button className="btn btn--outline" type="button" disabled={busy} onClick={() => act("delivery", order.reference, "decline")}>Decline delivery</button>}
-          {canCancel && <button className="btn btn--outline" type="button" disabled={busy} onClick={() => act("delivery", order.reference, "cancel")}>Cancel delivery</button>}
+          {action && !order.paid_at && <button className="btn btn--primary" type="button" disabled={busy} onClick={() => act("delivery", order.reference, action)}>{pickup ? label.replace("delivery", "pickup") : label}</button>}
+          {status === "received" && <button className="btn btn--outline" type="button" disabled={busy} onClick={() => act("delivery", order.reference, "decline")}>Decline {pickup ? "pickup" : "delivery"}</button>}
+          {canCancel && <button className="btn btn--outline" type="button" disabled={busy} onClick={() => act("delivery", order.reference, "cancel")}>Cancel {pickup ? "pickup" : "delivery"}</button>}
           {!closed && !order.staff_notified_at && <button className="btn btn--outline" type="button" disabled={busy} onClick={() => act("delivery", order.reference, "retry-email")}>Retry Staff Email</button>}
         </div>
       </div>
@@ -349,15 +374,15 @@ function DeliveryCard({ order, busy, act }) {
 function DeliveryControls({ settings, busy, save }) {
   return (
     <details className="order-card order-card--padded staff-delivery-controls">
-      <summary><strong>Delivery controls</strong> <span className={`order-badge order-badge--${settings.paused ? "gold" : "success"}`}>{settings.paused ? "Paused" : "Open for orders"}</span></summary>
+      <summary><strong>Order availability</strong> <span className={`order-badge order-badge--${settings.paused ? "gold" : "success"}`}>{settings.paused ? "Paused" : "Open for orders"}</span></summary>
       <div className="order-stack">
-        <p className="order-muted">Pausing blocks new orders. Staff can still manage orders already received.</p>
+        <p className="order-muted">Pausing blocks new delivery and pickup orders. Staff can still manage existing orders.</p>
         <button type="button" className="btn btn--outline order-self-start" disabled={busy} onClick={() => save({ action: "set-paused", paused: !settings.paused })}>
-          {settings.paused ? "Resume delivery" : "Pause delivery"}
+          {settings.paused ? "Resume orders" : "Pause orders"}
         </button>
         <fieldset className="staff-availability" disabled={busy}>
           <legend>Sold-out dishes</legend>
-          <p className="order-muted">Check a dish to stop accepting it for delivery.</p>
+          <p className="order-muted">Check a dish to stop accepting it for delivery or pickup.</p>
           {menu.map(({ id, name }) => (
             <label key={id} className="order-choice order-choice--small">
               <input type="checkbox" checked={settings.soldOutIds.includes(id)} onChange={(event) => save({ action: "set-sold-out", id, soldOut: event.target.checked })} />
@@ -434,7 +459,7 @@ function Staff() {
     run(async () => {
       await orderApi("staff", { headers: headers(key), data: { kind: "delivery-settings", ...values } });
       await load(key, applied, review);
-      setMessage("Delivery availability updated.");
+      setMessage("Order availability updated.");
     });
   }
 
@@ -517,13 +542,13 @@ function Staff() {
               {review && <OrderNotice><div className="staff-toolbar"><span>Opened from a catering review email.</span><button className="btn btn--outline" type="button" disabled={busy} onClick={clearReview}>Close Email Review Link</button></div></OrderNotice>}
               <dl className="staff-stats" aria-live="polite">
                 <div className="order-card"><dt>Catering awaiting review</dt><dd>{data.totals.pending_catering}</dd></div>
-                <div className="order-card"><dt>Deliveries awaiting acceptance</dt><dd>{data.totals.received_delivery}</dd></div>
+                <div className="order-card"><dt>Food orders awaiting acceptance</dt><dd>{data.totals.received_delivery}</dd></div>
                 <div className="order-card"><dt>Orders with emails pending</dt><dd>{Number(data.totals.email_pending_delivery ?? 0) + Number(data.totals.email_pending_catering ?? 0)}</dd></div>
               </dl>
               <p className="order-muted">Last updated: {dateTime.format(refreshed)} WAT</p>
               <div className="staff-switch" role="group" aria-label="Dashboard view">
                 <button type="button" aria-pressed={view === "catering"} aria-controls="staff-catering" onClick={() => setView("catering")}>Catering</button>
-                <button type="button" aria-pressed={view === "delivery"} aria-controls="staff-delivery" onClick={() => setView("delivery")}>Delivery</button>
+                <button type="button" aria-pressed={view === "delivery"} aria-controls="staff-delivery" onClick={() => setView("delivery")}>Delivery &amp; pickup</button>
               </div>
               <form className="order-card order-card--padded staff-buttons" onSubmit={(event) => {
                 event.preventDefault();
@@ -545,12 +570,14 @@ function Staff() {
                     </select>
                   ) : (
                     <select id="staff-order-status" className="form-control" value={filters.deliveryStatus} onChange={(event) => updateFilter("deliveryStatus", event.target.value)}>
-                      <option value="">All delivery statuses</option>
-                      <option value="active">Active deliveries</option>
+                      <option value="">All food order statuses</option>
+                      <option value="active">Active orders</option>
                       <option value="received">Awaiting acceptance</option>
                       <option value="accepted">Accepted</option>
                       <option value="dispatched">Dispatched</option>
-                      <option value="unpaid">Delivered, unpaid</option>
+                      <option value="ready">Ready for pickup</option>
+                      <option value="picked_up">Picked up</option>
+                      <option value="unpaid">Handed over, unpaid</option>
                       <option value="collected">Payment collected</option>
                       <option value="declined">Declined</option>
                       <option value="cancelled">Cancelled</option>
@@ -558,6 +585,14 @@ function Staff() {
                     </select>
                   )}
                 </div>
+                {view === "delivery" && <label className="form-group">
+                  <span className="form-label">Order type</span>
+                  <select className="form-control" value={filters.fulfillment} onChange={(event) => updateFilter("fulfillment", event.target.value)}>
+                    <option value="">Delivery and pickup</option>
+                    <option value="delivery">Delivery</option>
+                    <option value="pickup">Pickup</option>
+                  </select>
+                </label>}
                 {view === "catering" && <label className="form-group">
                   <span className="form-label">Event date</span>
                   <input className="form-control" type="date" value={filters.date} onChange={(event) => updateFilter("date", event.target.value)} />
@@ -590,11 +625,11 @@ function Staff() {
               <section id="staff-delivery" className="staff-workspace" hidden={view !== "delivery"} aria-busy={busy}>
                 {data.deliveryAvailability && <DeliveryControls settings={data.deliveryAvailability} busy={busy} save={saveDeliverySettings} />}
                 <div className="order-card order-card--padded">
-                  <h2>Latest delivery orders</h2>
-                  <p className="order-muted">Track dispatch, delivery, and payment collected in person.</p>
-                  <p className="order-muted">{data.totals.active_delivery} active · {data.totals.unpaid_delivery} delivered and unpaid</p>
+                  <h2>Food orders</h2>
+                  <p className="order-muted">Track deliveries, pickups, and payments collected in person.</p>
+                  <p className="order-muted">{data.totals.active_delivery} active · {data.totals.unpaid_delivery} handed over and unpaid</p>
                 </div>
-                {!data.delivery.length && <OrderNotice>No delivery orders yet.</OrderNotice>}
+                {!data.delivery.length && <OrderNotice>No food orders to show.</OrderNotice>}
                 {data.delivery.map((order) => <DeliveryCard key={order.reference} order={order} busy={busy} act={act} />)}
               </section>
             </>

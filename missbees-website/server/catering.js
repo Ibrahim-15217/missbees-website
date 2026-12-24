@@ -4,7 +4,7 @@ import { eventTypes, quoteItemDescriptionLimit, selectionGroups, states } from "
 import { deliveryAvailability, notifyDeliveryStaff, updateDeliveryAvailability } from "./delivery.js";
 import { monnifyEnabled } from "./monnify.js";
 import { brandedEmail, emailMoney } from "./email-template.js";
-import { getDatabase, orderEndpoint, phoneNumber, readOrder, RequestError, sendOrderEmail, text, uuid } from "./orders.js";
+import { calendarDateIsValid, getDatabase, orderEndpoint, phoneNumber, readOrder, RequestError, sendOrderEmail, text, uuid } from "./orders.js";
 
 function cateringConfig(env) {
   const demo = env.CATERING_MODE === "demo" && env.VERCEL_ENV !== "production";
@@ -40,16 +40,10 @@ function staffAuth(req, env) {
   }
 }
 
-function eventDateIsValid(value) {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(`${value}T00:00:00Z`);
-  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
-}
-
 function requestDetails(input, demo) {
   const { kind, eventDate, eventTime, state, eventType, guests } = input;
   if (kind !== "standard" && kind !== "custom") throw new RequestError(400, "Choose a catering request type.");
-  if (!eventDateIsValid(eventDate) || typeof eventTime !== "string" ||
+  if (!calendarDateIsValid(eventDate) || typeof eventTime !== "string" ||
       !/^([01]\d|2[0-3]):[0-5]\d$/.test(eventTime) || Date.parse(`${eventDate}T${eventTime}:00+01:00`) <= Date.now()) {
     throw new RequestError(400, "Enter an event date and time in the future (Nigeria time).");
   }
@@ -263,17 +257,19 @@ const cateringColumns = `c.reference, c.created_at, c.order_details, c.status, c
   FROM catering_payments WHERE order_reference = c.reference), '[]'::jsonb) AS payment_history`;
 const pageSize = 20;
 const cateringStatuses = ["", "pending", "approved", "rejected", "email-pending"];
-const deliveryStatuses = ["", "active", "received", "accepted", "dispatched", "unpaid", "collected", "declined", "cancelled", "email-pending"];
-const activeDeliveryStatuses = ["received", "accepted", "dispatched"];
+const deliveryStatuses = ["", "active", "received", "accepted", "dispatched", "ready", "picked_up", "unpaid", "collected", "declined", "cancelled", "email-pending"];
+const activeDeliveryStatuses = ["received", "accepted", "dispatched", "ready"];
 const cateringEmailPending = `(staff_notified_at IS NULL OR acknowledged_at IS NULL
   OR (status <> 'pending' AND decision_notified_at IS NULL))`;
 const deliveryEmailPending = "(staff_notified_at IS NULL AND delivery_status NOT IN ('declined', 'cancelled'))";
 const deliveryTransitions = {
   accept: [["received"], "accepted"],
   decline: [["received"], "declined"],
-  dispatch: [["accepted"], "dispatched"],
-  deliver: [["dispatched"], "delivered"],
-  cancel: [["accepted", "dispatched"], "cancelled"],
+  dispatch: [["accepted"], "dispatched", "delivery"],
+  deliver: [["dispatched"], "delivered", "delivery"],
+  ready: [["accepted"], "ready", "pickup"],
+  pickup: [["ready"], "picked_up", "pickup"],
+  cancel: [["accepted", "dispatched", "ready"], "cancelled"],
 };
 
 async function staffOrders(db, params, reviewedOrder) {
@@ -281,10 +277,12 @@ async function staffOrders(db, params, reviewedOrder) {
   const search = (params.get("search") || "").trim().toLowerCase();
   const cateringStatus = params.get("cateringStatus") || "";
   const deliveryStatus = params.get("deliveryStatus") || "";
+  const fulfillment = params.get("fulfillment") || "";
   const cateringPage = Number(params.get("cateringPage") || 1);
   const deliveryPage = Number(params.get("deliveryPage") || 1);
-  if (date && !eventDateIsValid(date)) throw new RequestError(400, "Choose a valid schedule date.");
+  if (date && !calendarDateIsValid(date)) throw new RequestError(400, "Choose a valid schedule date.");
   if (search.length > 100 || !cateringStatuses.includes(cateringStatus) || !deliveryStatuses.includes(deliveryStatus) ||
+      !["", "delivery", "pickup"].includes(fulfillment) ||
       [cateringPage, deliveryPage].some((page) => !Number.isInteger(page) || page < 1 || page > 10000)) {
     throw new RequestError(400, "Check your order filters and try again.");
   }
@@ -314,13 +312,14 @@ async function staffOrders(db, params, reviewedOrder) {
         WHERE ($1 = '' OR delivery_status = $1
                OR ($1 = 'active' AND delivery_status = ANY($6::text[]))
                OR ($1 = 'email-pending' AND ${deliveryEmailPending})
-               OR ($1 = 'unpaid' AND delivery_status = 'delivered' AND paid_at IS NULL)
+               OR ($1 = 'unpaid' AND delivery_status IN ('delivered', 'picked_up') AND paid_at IS NULL)
                OR ($1 = 'collected' AND paid_at IS NOT NULL))
+          AND ($7 = '' OR COALESCE(order_details->>'fulfillment', 'delivery') = $7)
          AND ($2 = '' OR strpos(reference::text, $2) > 0 OR strpos(lower(order_details->>'customerName'), $2) > 0
               OR ($3 <> '' AND strpos(regexp_replace(order_details->>'phone', '[^0-9]', '', 'g'), $3) > 0))
        ORDER BY (delivery_status = ANY($6::text[])) DESC, (paid_at IS NULL) DESC, created_at DESC, reference
        LIMIT $4 OFFSET $5`,
-      [deliveryStatus, search, phone, pageSize, (deliveryPage - 1) * pageSize, activeDeliveryStatuses],
+      [deliveryStatus, search, phone, pageSize, (deliveryPage - 1) * pageSize, activeDeliveryStatuses, fulfillment],
     ),
     db.query(
       `SELECT
@@ -329,7 +328,7 @@ async function staffOrders(db, params, reviewedOrder) {
           (SELECT COUNT(*) FROM delivery_orders WHERE delivery_status = 'received') AS received_delivery,
           (SELECT COUNT(*) FROM delivery_orders WHERE ${deliveryEmailPending}) AS email_pending_delivery,
          (SELECT COUNT(*) FROM delivery_orders WHERE delivery_status = ANY($3::text[])) AS active_delivery,
-         (SELECT COUNT(*) FROM delivery_orders WHERE delivery_status = 'delivered' AND paid_at IS NULL) AS unpaid_delivery,
+          (SELECT COUNT(*) FROM delivery_orders WHERE delivery_status IN ('delivered', 'picked_up') AND paid_at IS NULL) AS unpaid_delivery,
          (SELECT COUNT(*) FROM catering_orders WHERE status = 'approved' AND
           event_date = COALESCE($1::date, (SELECT event_date FROM catering_orders WHERE reference = $2))) AS approved_date`,
       [date, reviewedOrder, activeDeliveryStatuses],
@@ -360,17 +359,18 @@ async function deliveryAction(db, input, env) {
   const transition = Object.hasOwn(deliveryTransitions, action) && deliveryTransitions[action];
   if (!transition && action !== "collect") throw new RequestError(400, "Choose a valid delivery action.");
   const reason = action === "decline" || action === "cancel"
-    ? text(input, "reason", "delivery reason", 2, 250)
+    ? text(input, "reason", "reason for closing this order", 2, 250)
     : null;
   const result = transition
     ? await db.query(
       `UPDATE delivery_orders
        SET delivery_status = $3, delivery_status_changed_at = now(), delivery_status_reason = $4,
            accepted_at = CASE WHEN $3 = 'accepted' THEN now() ELSE accepted_at END
-       WHERE reference = $1 AND delivery_status = ANY($2::text[]) AND paid_at IS NULL`,
-      [reference, ...transition, reason],
+       WHERE reference = $1 AND delivery_status = ANY($2::text[]) AND paid_at IS NULL
+         AND ($5::text IS NULL OR COALESCE(order_details->>'fulfillment', 'delivery') = $5)`,
+      [reference, transition[0], transition[1], reason, transition[2] ?? null],
     )
-    : await db.query("UPDATE delivery_orders SET paid_at = now() WHERE reference = $1 AND delivery_status = 'delivered' AND paid_at IS NULL", [reference]);
+    : await db.query("UPDATE delivery_orders SET paid_at = now() WHERE reference = $1 AND delivery_status IN ('delivered', 'picked_up') AND paid_at IS NULL", [reference]);
   if (!result.rowCount) throw new RequestError(409, "The order has changed. Refresh the dashboard.");
 }
 

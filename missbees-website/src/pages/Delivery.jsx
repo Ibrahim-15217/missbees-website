@@ -6,6 +6,7 @@ import PageHero from "../components/PageHero";
 import Seo from "../components/Seo";
 import Icon from "../components/icons";
 import { OrderNotice, OrderReceipt, OrderStep } from "../components/OrderUI";
+import { nigeriaToday } from "../data/catering";
 import menu, { categories } from "../data/menu";
 import { menuPrice } from "../order-api";
 import useDeliveryAvailability from "../useDeliveryAvailability";
@@ -55,6 +56,7 @@ function Delivery() {
   const selectedDish = menu.find((item) => item.id === location.state?.dishId);
   const [config, setConfig] = useDeliveryAvailability();
   const [category, setCategory] = useState(selectedDish?.category || "All");
+  const [fulfillment, setFulfillment] = useState("delivery");
   const [quantities, setQuantities] = useState(() => {
     const basket = loadBasket();
     if (selectedDish) basket[selectedDish.id] ||= 1;
@@ -87,13 +89,15 @@ function Delivery() {
   }, [quantities, receipt]);
 
   const area = config?.areas?.[0];
+  const pickup = fulfillment === "pickup";
+  const receiptIsPickup = receipt?.fulfillment === "pickup";
   const items = menu.filter((item) => quantities[item.id] > 0);
   const soldOutIds = config?.soldOutIds ?? [];
   const hasSoldOutItems = items.some(({ id }) => soldOutIds.includes(id));
   const visibleItems = category === "All" ? menu : menu.filter((item) => item.category === category);
   const portions = items.reduce((count, item) => count + quantities[item.id], 0);
   const subtotal = items.reduce((total, item) => total + item.price * quantities[item.id], 0);
-  const total = subtotal + (area?.fee ?? 0);
+  const total = subtotal + (pickup ? 0 : area?.fee ?? 0);
 
   function updateQuantity(id, value) {
     const quantity = value === "" ? "" : Math.max(0, Math.min(20, Math.trunc(Number(value))));
@@ -131,7 +135,7 @@ function Delivery() {
       if (result.found === false) {
         pickedDuringRecovery.current = null;
         setRecovering(false);
-        setNotice("No saved order was found. Re-enter your delivery details to try again safely.");
+        setNotice("No saved order was found. Re-enter your order details to try again safely.");
         return;
       }
       const savedReceipt = { requestId: order.requestId, receipt: result };
@@ -170,8 +174,8 @@ function Delivery() {
   function submit(event) {
     event.preventDefault();
     if (sendingRef.current || pending || recovering || receipt || !config?.canOrder || config.paused || hasSoldOutItems) return;
-    if (!items.length || !area) {
-      setError("Choose at least one dish to place a delivery order.");
+    if (!items.length || (!pickup && !area) || (pickup && !config.pickup)) {
+      setError("Choose at least one dish and an available order option.");
       return;
     }
     const id = requestId || crypto.randomUUID();
@@ -184,7 +188,8 @@ function Delivery() {
     sendOrder({
       ...Object.fromEntries(new FormData(event.currentTarget)),
       requestId: id,
-      areaId: area.id,
+      fulfillment,
+      ...(!pickup && { areaId: area.id }),
       expectedTotal: total,
       items: items.map(({ id }) => ({ id, quantity: quantities[id] })),
     });
@@ -201,21 +206,21 @@ function Delivery() {
 
   return (
     <>
-      <Seo title="Order Food Delivery" description="Order from Missbees for delivery within Maiduguri and pay in person." />
+      <Seo title="Order Food" description="Order from Missbees in Maiduguri and pay in person." />
       <PageHero
-        crumb="Delivery"
-        eyebrow="Maiduguri Delivery"
-        title="Order Food Delivery"
-        sub="Choose your dishes and pay in person when your order is delivered."
+        crumb="Order Food"
+        eyebrow="Missbees Kitchen"
+        title="Order Food"
+        sub={config?.pickup ? "Choose delivery or request a pickup time. Pay in person." : "Choose your dishes and pay in person when your order is delivered."}
         compact
       />
       <section className="section section--cream order-section">
         <div className={`container order-shell${config?.enabled && !receipt && !recovering ? "" : " order-shell--narrow"}`}>
-          {!config && <OrderNotice role="status">Checking delivery availability…</OrderNotice>}
+          {!config && <OrderNotice role="status">Checking order availability…</OrderNotice>}
           {config && !config.enabled && (
             <div className="order-card order-empty">
               <span className="order-emblem"><Icon name="chef" /></span>
-              <h2>Delivery orders are currently unavailable</h2>
+              <h2>Online food orders are currently unavailable</h2>
               <p className="order-muted">You can still explore the menu or ask a question about delivery.</p>
               <Button to="/menu">Browse the Menu</Button>
               <Button to="/contact" variant="outline">Ask About Delivery</Button>
@@ -224,7 +229,7 @@ function Delivery() {
           {config?.demo && (
             <OrderNotice><strong>Preview only.</strong> Test orders will not be fulfilled.</OrderNotice>
           )}
-          {config?.paused && !receipt && <OrderNotice role="status">Delivery is paused. You can browse the menu or check a previous order.</OrderNotice>}
+          {config?.paused && !receipt && <OrderNotice role="status">Food orders are paused. You can browse the menu or check a previous order.</OrderNotice>}
           {recovering && (
             <div className="order-card order-empty">
               <h2>Check your previous order</h2>
@@ -234,21 +239,29 @@ function Delivery() {
             </div>
           )}
           {receipt && (
-            <OrderReceipt title={receipt.demo ? "Test order saved" : "Delivery request received"} reference={receipt.reference}>
-              <p>{receipt.demo ? "This is a test order and won’t be fulfilled." : "Your request is awaiting review. Staff will contact you to confirm availability, your address, and a delivery estimate. Keep this reference for follow-up."}</p>
+            <OrderReceipt title={receiptIsPickup ? (receipt.demo ? "Test pickup order saved" : "Pickup request received") : (receipt.demo ? "Test order saved" : "Delivery request received")} reference={receipt.reference}>
+              <p>{receipt.demo ? "This is a test order and won’t be fulfilled." : receiptIsPickup
+                ? "Wait for staff to confirm your pickup time and location before setting out."
+                : "Your request is awaiting review. Staff will contact you to confirm availability, your address, and a delivery estimate. Keep this reference for follow-up."}</p>
+              {receiptIsPickup && (
+                <dl className="order-facts">
+                  <div><dt>Requested pickup</dt><dd>{receipt.pickupDate} at {receipt.pickupTime} WAT</dd></div>
+                  <div><dt>Pickup location</dt><dd>{receipt.pickupLocation}</dd></div>
+                </dl>
+              )}
               <ul className="order-lines order-lines--light">
                 {receipt.items.map((item) => <li key={item.id}><span>{item.quantity} × {item.name}</span><strong>{menuPrice(item.unitPrice * item.quantity)}</strong></li>)}
               </ul>
-              <p>Delivery fee: {menuPrice(receipt.deliveryFee)}</p>
-              <p className="order-receipt__total">Amount due in person at delivery: <strong>{menuPrice(receipt.total)}</strong></p>
+              {receiptIsPickup ? <p>No delivery fee for pickup.</p> : <p>Delivery fee: {menuPrice(receipt.deliveryFee)}</p>}
+              <p className="order-receipt__total">Amount due in person at {receiptIsPickup ? "pickup" : "delivery"}: <strong>{menuPrice(receipt.total)}</strong></p>
               {!receipt.notified && <OrderNotice>Staff notification is pending. Use Retry below to send it again.</OrderNotice>}
             </OrderReceipt>
           )}
           {config?.enabled && !receipt && !recovering && (
             <form className="order-layout" onSubmit={submit} aria-busy={sending}>
               <div className="order-mobile-basket">
-                <p aria-live="polite"><strong>{portions} {portions === 1 ? "portion" : "portions"}</strong><span>{portions && area ? `${menuPrice(total)} incl. delivery` : menuPrice(0)}</span></p>
-                <a href="#delivery-details">Delivery details <span aria-hidden="true">↓</span></a>
+                <p aria-live="polite"><strong>{portions} {portions === 1 ? "portion" : "portions"}</strong><span>{portions ? `${menuPrice(total)} ${pickup ? "for pickup" : "incl. delivery"}` : menuPrice(0)}</span></p>
+                <a href="#delivery-details">Order details <span aria-hidden="true">↓</span></a>
               </div>
               <div className="order-stack">
                 <OrderStep number="01" title="Choose your dishes" description="Use + and − to set the number of portions." disabled={Boolean(pending)}>
@@ -275,16 +288,46 @@ function Delivery() {
                     })}
                   </div>
                 </OrderStep>
-                <OrderStep id="delivery-details" number="02" title="Delivery details" description="Enter your Maiduguri street address and a number your rider can call." disabled={Boolean(pending)}>
+                <OrderStep id="delivery-details" number="02" title="Order details" description="Leave a phone number staff can use to confirm your order." disabled={Boolean(pending)}>
+                  {config.pickup && (
+                    <fieldset className="order-choice-group">
+                      <legend>How would you like to get your order?</legend>
+                      <div className="order-choices">
+                        <label className="order-choice">
+                          <input type="radio" name="fulfillment" value="delivery" checked={!pickup} onChange={(event) => setFulfillment(event.target.value)} />
+                          <span><strong>Delivery</strong><small>{menuPrice(area?.fee ?? 0)} across Maiduguri</small></span>
+                        </label>
+                        <label className="order-choice">
+                          <input type="radio" name="fulfillment" value="pickup" checked={pickup} onChange={(event) => setFulfillment(event.target.value)} />
+                          <span><strong>Pickup</strong><small>No delivery fee. Pay on collection.</small></span>
+                        </label>
+                      </div>
+                    </fieldset>
+                  )}
                   <div className="form__grid">
-                    {fields.map(({ label, name, ...attributes }) => (
+                    {fields.filter(({ name }) => !pickup || name !== "address").map(({ label, name, ...attributes }) => (
                       <div className="form-group" key={name}>
                         <label className="form-label" htmlFor={`delivery-${name}`}>{label}</label>
                         <input id={`delivery-${name}`} name={name} className="form-control" required {...attributes} />
                       </div>
                     ))}
+                    {pickup && (
+                      <>
+                        <label className="form-group">
+                          <span className="form-label">Preferred pickup date</span>
+                          <input className="form-control" type="date" name="pickupDate" min={nigeriaToday()} required />
+                        </label>
+                        <label className="form-group">
+                          <span className="form-label">Preferred pickup time (WAT)</span>
+                          <input className="form-control" type="time" name="pickupTime" required />
+                        </label>
+                        <div className="form-group--full">
+                          <OrderNotice><strong>{config.pickup.location}.</strong> Pickup hours will be confirmed. The requested time is not a confirmed collection slot.</OrderNotice>
+                        </div>
+                      </>
+                    )}
                     <div className="form-group form-group--full">
-                      <label className="form-label" htmlFor="delivery-notes">Landmark or instructions <span className="order-muted">(optional)</span></label>
+                      <label className="form-label" htmlFor="delivery-notes">{pickup ? "Pickup instructions" : "Landmark or instructions"} <span className="order-muted">(optional)</span></label>
                       <textarea id="delivery-notes" name="notes" className="form-control" rows="2" maxLength="300" />
                     </div>
                   </div>
@@ -312,10 +355,10 @@ function Delivery() {
                 ) : <p className="order-panel__muted">Your basket is empty. Add a dish to get started.</p>}
                 <dl className="order-totals" aria-live="polite">
                   <div><dt>Food subtotal</dt><dd>{menuPrice(subtotal)}</dd></div>
-                  <div><dt>Flat Maiduguri delivery fee</dt><dd>{area ? menuPrice(area.fee) : "—"}</dd></div>
-                  <div className="order-totals__total"><dt>Total due in person</dt><dd>{items.length && area ? menuPrice(total) : "—"}</dd></div>
+                  {pickup ? <div><dt>Delivery fee</dt><dd>None for pickup</dd></div> : <div><dt>Flat Maiduguri delivery fee</dt><dd>{area ? menuPrice(area.fee) : "—"}</dd></div>}
+                  <div className="order-totals__total"><dt>Total due in person</dt><dd>{items.length ? menuPrice(total) : "—"}</dd></div>
                 </dl>
-                <p className="order-panel__muted">Pay when your order is delivered.</p>
+                <p className="order-panel__muted">{pickup ? "Pay when you collect your order. Staff will confirm your requested time." : "Pay when your order is delivered."}</p>
                 {notice && <OrderNotice role="status">{notice}</OrderNotice>}
                 {error && <OrderNotice tone="error" role="alert">{error}</OrderNotice>}
                 {hasSoldOutItems && <OrderNotice role="status">Remove sold-out dishes from your basket to continue.</OrderNotice>}
@@ -323,7 +366,7 @@ function Delivery() {
                   {pending ? (
                     <button type="button" className="btn btn--gold" disabled={sending} onClick={() => sendOrder(pending)}>{sending ? "Sending…" : "Retry Order"}</button>
                   ) : (
-                    <button type="submit" className="btn btn--gold" disabled={!config.canOrder || config.paused || hasSoldOutItems}>{config.demo ? "Place test order" : "Place delivery order"}</button>
+                    <button type="submit" className="btn btn--gold" disabled={!config.canOrder || config.paused || hasSoldOutItems}>{pickup ? "Request pickup" : config.demo ? "Place test order" : "Place delivery order"}</button>
                   )}
                   {!config.canOrder && <p className="order-panel__muted">Test submission is unavailable until the order service is configured.</p>}
                 </div>

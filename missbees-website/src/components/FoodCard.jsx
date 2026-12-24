@@ -19,7 +19,7 @@ function FoodCard({ item, orderable = false, soldOut = false, paused = false }) 
               Order this dish
             </Link>
           )}
-          {soldOut && <span className="order-badge order-badge--neutral">Sold out for delivery</span>}
+          {soldOut && <span className="order-badge order-badge--neutral">Sold out</span>}
         </div>
       </div>
     </article>

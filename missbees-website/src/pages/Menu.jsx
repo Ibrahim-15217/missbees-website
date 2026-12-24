@@ -38,9 +38,9 @@ function Menu() {
       <section className="section section--cream">
         <div className="container">
           <p className="delivery-menu-link">
-            <Button to="/delivery">Order for Delivery</Button>
+            <Button to="/delivery">Order Food</Button>
           </p>
-          {delivery?.paused && <OrderNotice role="status">Delivery is paused. You can still browse the menu.</OrderNotice>}
+          {delivery?.paused && <OrderNotice role="status">Food orders are paused. You can still browse the menu.</OrderNotice>}
           <FilterBar
             label="Filter menu by category"
             categories={categories}

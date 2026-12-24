@@ -90,7 +90,7 @@ function Navbar() {
           ))}
           <div className="nav__cta">
             <Button to="/delivery" variant="gold" size="sm" onClick={close}>
-              Order Delivery
+              Order Food
             </Button>
           </div>
         </nav>

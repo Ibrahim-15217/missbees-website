@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { deliveryArea } from "../src/data/delivery.js";
+import { deliveryArea, demoPickup } from "../src/data/delivery.js";
 import menu from "../src/data/menu.js";
 import { brandedEmail, emailMoney } from "./email-template.js";
-import { getDatabase, phoneNumber, readOrder, RequestError, sendOrderEmail, text, uuid } from "./orders.js";
+import { calendarDateIsValid, getDatabase, phoneNumber, readOrder, RequestError, sendOrderEmail, text, uuid } from "./orders.js";
 
 const menuById = new Map(menu.map((item) => [item.id, item]));
 
@@ -39,6 +39,7 @@ function deliveryConfig(env) {
     demo,
     canOrder,
     areas: [deliveryArea],
+    pickup: demo ? demoPickup : null,
   };
 }
 
@@ -46,13 +47,17 @@ function customerDetails(input) {
   return {
     customerName: text(input, "customerName", "name", 2, 100),
     phone: phoneNumber(input),
-    address: text(input, "address", "delivery address", 5, 250),
-    notes: text(input, "notes", "delivery instructions", 0, 300),
+    notes: text(input, "notes", "order instructions", 0, 300),
   };
 }
 
 function matchesOrder(input, order) {
-  return input.areaId === order.area.id
+  const fulfillment = order.fulfillment ?? "delivery";
+  if ((input.fulfillment ?? "delivery") !== fulfillment) return false;
+  const detailsMatch = fulfillment === "pickup"
+    ? input.pickupDate === order.pickupDate && input.pickupTime === order.pickupTime
+    : input.areaId === order.area.id && text(input, "address", "delivery address", 5, 250) === order.address;
+  return detailsMatch
     && input.expectedTotal === order.total
     && Object.entries(customerDetails(input)).every(([field, value]) => value === order[field])
     && Array.isArray(input.items)
@@ -61,9 +66,26 @@ function matchesOrder(input, order) {
       input.items.some((item) => item?.id === id && item.quantity === quantity));
 }
 
-function priceOrder(input, config) {
+function fulfillmentDetails(input, config) {
+  const fulfillment = input.fulfillment ?? "delivery";
+  if (fulfillment === "pickup") {
+    if (!config.pickup) throw new RequestError(400, "Pickup is currently unavailable.");
+    const { pickupDate, pickupTime } = input;
+    if (!calendarDateIsValid(pickupDate) || typeof pickupTime !== "string"
+        || !/^([01]\d|2[0-3]):[0-5]\d$/.test(pickupTime)
+        || Date.parse(`${pickupDate}T${pickupTime}:00+01:00`) <= Date.now()) {
+      throw new RequestError(400, "Choose a future pickup date and time (Nigeria time).");
+    }
+    return { fulfillment, pickupDate, pickupTime, pickupLocation: config.pickup.location };
+  }
+  if (fulfillment !== "delivery") throw new RequestError(400, "Choose delivery or pickup.");
   const area = config.areas.find(({ id }) => id === input.areaId);
   if (!area) throw new RequestError(400, "Reload the page to see the current Maiduguri delivery option.");
+  return { fulfillment, area, address: text(input, "address", "delivery address", 5, 250) };
+}
+
+function priceOrder(input, config) {
+  const fulfillment = fulfillmentDetails(input, config);
   if (!Array.isArray(input.items) || !input.items.length || input.items.length > menu.length) {
     throw new RequestError(400, "Choose at least one dish from the menu.");
   }
@@ -79,39 +101,45 @@ function priceOrder(input, config) {
     return { id, name: item.name, unitPrice: item.price, quantity };
   });
   const subtotal = items.reduce((total, item) => total + item.unitPrice * item.quantity, 0);
-  if (input.expectedTotal !== subtotal + area.fee) {
+  const total = subtotal + (fulfillment.area?.fee ?? 0);
+  if (input.expectedTotal !== total) {
     throw new RequestError(409, "The order price changed. Reload the page to see current prices.");
   }
   return {
     ...customerDetails(input),
+    ...fulfillment,
     items,
-    area,
     subtotal,
-    total: subtotal + area.fee,
+    total,
     demo: config.demo,
     paymentMethod: "pay_in_person",
   };
 }
 
 export async function notifyDeliveryStaff(env, reference, order) {
+  const pickup = order.fulfillment === "pickup";
+  const method = pickup ? "pickup" : "delivery";
   return sendOrderEmail(env, {
     from: env.DELIVERY_FROM_EMAIL,
     to: env.DELIVERY_STAFF_EMAIL,
-    subject: `${order.demo ? "[TEST] " : ""}Missbees delivery order ${reference}`,
+    subject: `${order.demo ? "[TEST] " : ""}Missbees ${method} order ${reference}`,
     ...brandedEmail({
       demo: order.demo,
-      title: "New food delivery order",
-      intro: "Review the order and confirm arrangements with the customer. Payment is due in person.",
+      title: `New food ${method} order`,
+      intro: pickup
+        ? "Review the requested pickup time and confirm it with the customer. Payment is due on collection."
+        : "Review the order and confirm arrangements with the customer. Payment is due in person.",
       details: [
         ["Order reference", reference],
         ["Customer", order.customerName],
         ["Phone", order.phone],
-        ["Area", order.area.name],
-        ["Address", order.address],
+        ...(pickup
+          ? [["Requested pickup", `${order.pickupDate} at ${order.pickupTime} WAT`], ["Pickup location", order.pickupLocation]]
+          : [["Area", order.area.name], ["Address", order.address]]),
         ["Instructions", order.notes || "None"],
         ["Dishes", order.items.map((item) => `${item.quantity} × ${item.name} at ${emailMoney(item.unitPrice)}`).join("\n")],
         ["Food subtotal", emailMoney(order.subtotal)],
-        ["Delivery fee", emailMoney(order.area.fee)],
+        ...(!pickup ? [["Delivery fee", emailMoney(order.area.fee)]] : []),
         ["Collect in person", emailMoney(order.total)],
       ],
     }),
@@ -166,7 +194,7 @@ export function createDeliveryHandler(env = process.env, database, sendEmail = n
           if (!saved) {
             const availability = await deliveryAvailability(db);
             return json(409, {
-              error: availability.paused ? "Delivery is paused. Please try again later." : "Menu availability changed. Check your basket before trying again.",
+              error: availability.paused ? "Food orders are paused. Please try again later." : "Menu availability changed. Check your basket before trying again.",
               code: "DELIVERY_AVAILABILITY_CHANGED",
               availability,
             });
@@ -193,13 +221,20 @@ export function createDeliveryHandler(env = process.env, database, sendEmail = n
           console.error(`Staff email pending for delivery order ${saved.reference}`);
         }
       }
+      const details = saved.order_details;
       return json(200, {
         reference: saved.reference,
-        total: saved.order_details.total,
-        demo: saved.order_details.demo,
+        total: details.total,
+        demo: details.demo,
         notified,
-        items: saved.order_details.items,
-        deliveryFee: saved.order_details.area.fee,
+        items: details.items,
+        fulfillment: details.fulfillment ?? "delivery",
+        deliveryFee: details.area?.fee ?? 0,
+        ...(details.fulfillment === "pickup" && {
+          pickupDate: details.pickupDate,
+          pickupTime: details.pickupTime,
+          pickupLocation: details.pickupLocation,
+        }),
       });
     } catch (error) {
       if (error instanceof RequestError) return json(error.status, { error: error.message });

@@ -7,7 +7,7 @@ ALTER TABLE delivery_orders
   ADD COLUMN IF NOT EXISTS delivery_status_reason text,
   DROP CONSTRAINT IF EXISTS delivery_orders_delivery_status_check,
   ADD CONSTRAINT delivery_orders_delivery_status_check
-    CHECK (delivery_status IN ('received', 'accepted', 'declined', 'dispatched', 'delivered', 'cancelled'));
+    CHECK (delivery_status IN ('received', 'accepted', 'declined', 'dispatched', 'delivered', 'ready', 'picked_up', 'cancelled'));
 
 CREATE TABLE IF NOT EXISTS catering_orders (
   reference uuid PRIMARY KEY,

@@ -17,7 +17,7 @@ const faqs = [
   },
   {
     q: "Can I place an order for takeaway?",
-    a: "Use the Contact page to ask the team about takeaway and collection arrangements.",
+    a: "When pickup is available, choose it in the food checkout and request a collection date and time. Wait for staff to confirm before coming. Otherwise, ask the team through the Contact page.",
   },
   {
     q: "Do you deliver?",

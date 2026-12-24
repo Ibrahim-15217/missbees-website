@@ -41,7 +41,7 @@ function Home() {
               Catering for your celebration.
             </h1>
             <p className="hero__sub">Food delivery in {deliveryArea.name} for {menuPrice(deliveryArea.fee)} per order. Pay on delivery, or request a catering quote for your event.</p>
-            {delivery?.paused && <p className="hero__sub">Delivery is paused. You can still browse the menu.</p>}
+            {delivery?.paused && <p className="hero__sub">Food orders are paused. You can still browse the menu.</p>}
             <div className="hero__cta">
               <Button to="/delivery" variant="gold" size="lg">
                 Order Food
@@ -61,7 +61,7 @@ function Home() {
             <SectionTitle
               eyebrow="From Our Kitchen"
               title="Featured Dishes"
-              sub="Browse prices and add a dish straight to your delivery basket."
+              sub="Browse prices and add a dish straight to your basket."
               center
             />
           </Reveal>
